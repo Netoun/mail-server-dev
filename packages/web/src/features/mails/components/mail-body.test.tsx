@@ -1,8 +1,16 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
-import { afterEach, expect, test } from "vite-plus/test";
+import { afterEach, expect, test, vi } from "vite-plus/test";
 
 import { MailBody } from "./mail-body";
+
+// Class names are irrelevant here, and vanilla-extract output is not built in the test run.
+vi.mock("./mail-body.css", () => ({
+  mailFrame: "",
+  mailText: "",
+  viewButton: "",
+  viewSwitch: "",
+}));
 
 afterEach(cleanup);
 
