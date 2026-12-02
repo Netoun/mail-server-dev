@@ -1,8 +1,10 @@
 use crate::models::{Attachment, StoredMail};
 use mail_parser::{Message, MessageParser, MimeHeaders};
-use mailin_embedded::{Handler, Response, response::OK};
+use mailin_embedded::{
+    Handler, Response,
+    response::{INTERNAL_ERROR, OK, TRANSACTION_FAILED},
+};
 use rusqlite::Connection;
-use std::borrow::Cow;
 use tokio::{io, sync::broadcast};
 
 #[derive(Clone)]
@@ -20,39 +22,21 @@ impl MailinHandler {
             sender,
         }
     }
-}
 
-impl Handler for MailinHandler {
-    fn data_start(
-        &mut self,
-        _domain: &str,
-        _from: &str,
-        _is8bit: bool,
-        _to: &[String],
-    ) -> Response {
-        self.buffer.clear();
-        OK
-    }
-
-    fn data(&mut self, buf: &[u8]) -> io::Result<()> {
-        self.buffer.extend_from_slice(buf);
-        Ok(())
-    }
-
-    fn data_end(&mut self) -> Response {
+    /// Parses the buffered message and stores it. Returns the SMTP reply to send on failure.
+    fn store(&self) -> Result<(), Response> {
         let full_message: String = String::from_utf8_lossy(&self.buffer).to_string();
-        let message: Message = MessageParser::default().parse(&full_message).unwrap();
-        let conn = Connection::open(&self.db_path).unwrap();
+        let message: Message = MessageParser::default()
+            .parse(&full_message)
+            .ok_or_else(|| {
+                eprintln!("Rejected a message that could not be parsed");
+                TRANSACTION_FAILED
+            })?;
+        let conn = Connection::open(&self.db_path).map_err(storage_error)?;
 
-        let from = message.from().unwrap().first().unwrap();
-        let to = message.to().unwrap().first().unwrap();
-
-        let from_address = from.address.as_ref().unwrap().to_string();
-        let from_name = from.name.as_ref().unwrap_or(&Cow::Borrowed(""));
-        let to_address = to.address.as_ref().unwrap().to_string();
-        let to_name = to.name.as_ref().unwrap_or(&Cow::Borrowed(""));
-
-        let subject = message.subject().unwrap().to_string();
+        let (from_address, from_name) = first_address(message.from());
+        let (to_address, to_name) = first_address(message.to());
+        let subject = message.subject().unwrap_or_default().to_string();
         let html = message
             .body_html(0)
             .map(|s| s.to_string())
@@ -61,7 +45,7 @@ impl Handler for MailinHandler {
             .body_text(0)
             .map(|s| s.to_string())
             .unwrap_or_default();
-        let date = message.date().unwrap().to_rfc3339();
+        let date = message.date().cloned().unwrap_or_else(now).to_rfc3339();
 
         // Insert mail record first to get the ID
         conn.execute(
@@ -77,7 +61,7 @@ impl Handler for MailinHandler {
                 date.clone(),
             ],
         )
-        .unwrap();
+        .map_err(storage_error)?;
 
         let mail_id = conn.last_insert_rowid();
 
@@ -131,7 +115,7 @@ impl Handler for MailinHandler {
                         file_url.clone()
                     ],
                 )
-                .unwrap();
+                .map_err(storage_error)?;
 
                 let attachment_id = conn.last_insert_rowid();
                 stored_attachments.push(Attachment {
@@ -161,8 +145,59 @@ impl Handler for MailinHandler {
         };
         // Notify via SSE
         let _ = self.sender.send(sse_mail);
+        Ok(())
+    }
+}
+
+impl Handler for MailinHandler {
+    fn data_start(
+        &mut self,
+        _domain: &str,
+        _from: &str,
+        _is8bit: bool,
+        _to: &[String],
+    ) -> Response {
+        self.buffer.clear();
         OK
     }
+
+    fn data(&mut self, buf: &[u8]) -> io::Result<()> {
+        self.buffer.extend_from_slice(buf);
+        Ok(())
+    }
+
+    fn data_end(&mut self) -> Response {
+        match self.store() {
+            Ok(()) => OK,
+            Err(response) => response,
+        }
+    }
+}
+
+fn storage_error(err: rusqlite::Error) -> Response {
+    eprintln!("Could not store a message: {err}");
+    INTERNAL_ERROR
+}
+
+/// Address and display name of the first mailbox in a header, or empty strings.
+fn first_address(address: Option<&mail_parser::Address>) -> (String, String) {
+    address
+        .and_then(|a| a.first())
+        .map(|a| {
+            (
+                a.address.as_deref().unwrap_or_default().to_string(),
+                a.name.as_deref().unwrap_or_default().to_string(),
+            )
+        })
+        .unwrap_or_default()
+}
+
+fn now() -> mail_parser::DateTime {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or_default();
+    mail_parser::DateTime::from_timestamp(seconds)
 }
 
 /// Name to store an attachment under: the sender's file name reduced to its last path
@@ -184,7 +219,49 @@ fn safe_filename(name: Option<&str>, index: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::safe_filename;
+    use super::*;
+    use crate::db::init_db;
+
+    fn handler_with_db() -> (MailinHandler, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("mails.db").to_string_lossy().to_string();
+        init_db(&db_path).unwrap();
+        let (sender, _) = broadcast::channel(4);
+        (MailinHandler::new(db_path, sender), dir)
+    }
+
+    fn deliver(handler: &mut MailinHandler, raw: &str) -> Response {
+        handler.data_start("example.com", "a@example.com", false, &[]);
+        handler.data(raw.as_bytes()).unwrap();
+        handler.data_end()
+    }
+
+    #[test]
+    fn stores_a_message_without_subject_date_or_to() {
+        let (mut handler, _dir) = handler_with_db();
+        let response = deliver(&mut handler, "From: a@example.com\r\n\r\nHello\r\n");
+        assert_eq!(response.code, 250);
+        let conn = Connection::open(&handler.db_path).unwrap();
+        let (subject, to): (String, String) = conn
+            .query_row("SELECT subject, to_address FROM mails", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!((subject.as_str(), to.as_str()), ("", ""));
+    }
+
+    #[test]
+    fn keeps_accepting_mail_after_malformed_messages() {
+        let (mut handler, _dir) = handler_with_db();
+        for _ in 0..5 {
+            deliver(&mut handler, "\r\n");
+        }
+        let response = deliver(
+            &mut handler,
+            "From: a@example.com\r\nSubject: ok\r\n\r\nHi\r\n",
+        );
+        assert_eq!(response.code, 250);
+    }
 
     #[test]
     fn keeps_a_plain_name() {

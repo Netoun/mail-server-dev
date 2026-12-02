@@ -30,6 +30,8 @@ All notable changes to this project are documented here. The format follows
 
 - Text and HTML attachments are stored under their file name; before, they took their body as
   the name, which broke the download link and could crash the SMTP worker.
+- Messages without Subject, Date or To, or that fail to parse, get an SMTP error reply instead
+  of panicking a worker thread; four such messages used to leave the server unresponsive.
 
 ### Security
 
