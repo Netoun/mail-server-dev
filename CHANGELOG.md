@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- HTML / Text switch in the mail detail; a button is disabled when the mail has no such part.
+
 - MIT `LICENSE` file, package metadata and community files (contributing guide, code of
   conduct, security policy, issue and pull request templates).
 - Images are also published to `ghcr.io/netoun/mail-server-dev`, and every push to `main`
