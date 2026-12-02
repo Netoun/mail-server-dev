@@ -87,16 +87,7 @@ impl Handler for MailinHandler {
 
         for i in 0..message.attachment_count() {
             if let Some(attachment) = message.attachment(i as u32) {
-                // Extract filename from attachment body
-                let filename = match &attachment.body {
-                    mail_parser::PartType::Html(name) | mail_parser::PartType::Text(name) => {
-                        name.to_string()
-                    }
-                    _ => attachment
-                        .attachment_name()
-                        .unwrap_or("unnamed_attachment")
-                        .to_string(),
-                };
+                let filename = safe_filename(attachment.attachment_name(), i);
 
                 let data = attachment.contents().to_vec();
                 let headers = attachment.headers();
@@ -121,10 +112,13 @@ impl Handler for MailinHandler {
                 let size_bytes = data.len() as i64;
 
                 // Save file to disk with unique name
-                let unique_filename = format!("{}_{}", mail_id, filename);
+                let unique_filename = format!("{}_{}_{}", mail_id, i, filename);
                 let file_url = format!("/attachments/{}", unique_filename);
                 let file_path = format!("./attachments/{}", unique_filename);
-                std::fs::write(&file_path, &data).unwrap();
+                if let Err(err) = std::fs::write(&file_path, &data) {
+                    eprintln!("Could not store attachment {file_path}: {err}");
+                    continue;
+                }
 
                 conn.execute(
                     "INSERT INTO attachments (mail_id, filename, content_type, content_disposition, size_bytes, file_url) VALUES (?, ?, ?, ?, ?, ?)",
@@ -168,5 +162,44 @@ impl Handler for MailinHandler {
         // Notify via SSE
         let _ = self.sender.send(sse_mail);
         OK
+    }
+}
+
+/// Name to store an attachment under: the sender's file name reduced to its last path
+/// component, without control characters, or `attachment-<index>` when there is none.
+fn safe_filename(name: Option<&str>, index: usize) -> String {
+    let base = name
+        .and_then(|n| n.rsplit(['/', '\\']).next())
+        .unwrap_or("")
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>();
+    let base = base.trim().trim_start_matches('.');
+    if base.is_empty() {
+        format!("attachment-{index}")
+    } else {
+        base.chars().take(200).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe_filename;
+
+    #[test]
+    fn keeps_a_plain_name() {
+        assert_eq!(safe_filename(Some("INV-0042.csv"), 0), "INV-0042.csv");
+    }
+
+    #[test]
+    fn strips_directories_and_control_characters() {
+        assert_eq!(safe_filename(Some("../../etc/pass\nwd"), 0), "passwd");
+        assert_eq!(safe_filename(Some("C:\\temp\\report.pdf"), 1), "report.pdf");
+    }
+
+    #[test]
+    fn falls_back_to_the_index() {
+        assert_eq!(safe_filename(None, 2), "attachment-2");
+        assert_eq!(safe_filename(Some(".."), 3), "attachment-3");
     }
 }

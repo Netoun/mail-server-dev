@@ -26,6 +26,11 @@ All notable changes to this project are documented here. The format follows
 
 - The branded sample templates copied from the react-email starter.
 
+### Fixed
+
+- Text and HTML attachments are stored under their file name; before, they took their body as
+  the name, which broke the download link and could crash the SMTP worker.
+
 ## [0.2.0] - 2025-10-31
 
 ### Changed
