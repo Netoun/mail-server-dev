@@ -276,7 +276,7 @@ mod tests {
         let stream = TcpStream::connect(addr).unwrap();
         let mut reader = BufReader::new(stream.try_clone().unwrap());
         let mut writer = stream;
-        let mut reply = |reader: &mut BufReader<TcpStream>| loop {
+        let reply = |reader: &mut BufReader<TcpStream>| loop {
             let mut line = String::new();
             reader.read_line(&mut line).unwrap();
             if line.as_bytes().get(3) != Some(&b'-') {
