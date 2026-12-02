@@ -6,7 +6,6 @@ import {
   mailSender,
   mailDate,
   mailSubject,
-  mailTo,
   mailPreview,
   mailFadeOut,
 } from "./mail-item.css";
@@ -33,16 +32,11 @@ export const MailItem = ({ mail }: MailItemProps) => {
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
-    window.addEventListener(`mail:delete:${mail.id}`, () => {
-      setDeleting(true);
-    });
-
-    return () => {
-      window.removeEventListener(`mail:delete:${mail.id}`, () => {});
-    };
-  }, []);
-
-  console.log(deleting);
+    const eventName = `mail:delete:${mail.id}`;
+    const onDelete = () => setDeleting(true);
+    window.addEventListener(eventName, onDelete);
+    return () => window.removeEventListener(eventName, onDelete);
+  }, [mail.id]);
 
   return (
     <li

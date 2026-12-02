@@ -13,7 +13,7 @@ export const formatRelativeTimeFormat = ({
     try {
       require(`dayjs/locale/${locale}`);
       dayjs.locale(locale);
-    } catch (e) {
+    } catch {
       // fallback en
       dayjs.locale("en");
     }

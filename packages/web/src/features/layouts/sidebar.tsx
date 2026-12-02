@@ -10,7 +10,6 @@ import {
 import { MailsList } from "../mails/components/mails-list";
 import { MailList } from "../../types/mail.type";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "preact/hooks";
 import { useEffect } from "preact/hooks";
 import { useSidebarStore } from "../../lib/sidebar-store";
 
@@ -23,7 +22,6 @@ export function Sidebar() {
 
   const unreadCount = data?.filter((mail) => !mail.is_read).length || 0;
 
-  const [notif, setNotif] = useState(false);
   const isOpen = useSidebarStore((s) => s.isOpen);
   const closeSidebar = useSidebarStore((s) => s.closeSidebar);
 
@@ -41,7 +39,6 @@ export function Sidebar() {
       try {
         const mail = JSON.parse(event.data);
         if (mail && mail.is_read === false) {
-          setNotif(true);
           // System notification
           if (window.Notification && Notification.permission === "granted") {
             new Notification("📧 New email", {

@@ -11,7 +11,6 @@ type MailsListProps = {
 
 export const MailsList = ({ data, isLoading, error }: MailsListProps) => {
   const [mails, setMails] = useState(data || []);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
   const timeoutRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -21,10 +20,8 @@ export const MailsList = ({ data, isLoading, error }: MailsListProps) => {
   useEffect(() => {
     const handler = (e: CustomEvent) => {
       const id = String(e.detail.id);
-      setDeletingId(id);
       timeoutRef.current = window.setTimeout(() => {
         setMails((mails) => mails.filter((m) => String(m.id) !== id));
-        setDeletingId(null);
       }, 300);
     };
     window.addEventListener("mail:delete", handler as EventListener);
