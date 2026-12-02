@@ -1,10 +1,10 @@
 {
-  "name": "react-email-starter",
+  "name": "examples",
   "private": true,
   "scripts": {
-    "build": "email build",
     "dev": "email dev",
-    "export": "email export"
+    "export": "email export",
+    "send": "bun scripts/send.tsx"
   },
   "dependencies": {
     "@react-email/components": "0.5.7",
@@ -19,7 +19,6 @@
     "@types/nodemailer": "^6.4.17",
     "@types/react": "^19.0.1",
     "@types/react-dom": "^19.0.1",
-    "react-email": "4.3.2",
-    "tsx": "^4.20.6"
+    "react-email": "4.3.2"
   }
 }

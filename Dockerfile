@@ -5,7 +5,7 @@ WORKDIR /app
 # Copy all package.json files from workspace packages (required for frozen lockfile)
 COPY packages/web/ ./packages/web/
 COPY packages/server/package.json ./packages/server/
-COPY packages/react-email/package.json ./packages/react-email/
+COPY packages/examples/package.json ./packages/examples/
 
 # Copy workspace files for dependency resolution
 COPY bun.lock package.json ./
