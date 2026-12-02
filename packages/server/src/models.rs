@@ -25,4 +25,3 @@ pub struct StoredMail {
     pub is_read: bool,
     pub attachments: Vec<Attachment>,
 }
-

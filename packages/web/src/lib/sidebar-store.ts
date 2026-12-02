@@ -1,4 +1,4 @@
-import { create } from 'zustand';
+import { create } from "zustand";
 
 interface SidebarState {
   isOpen: boolean;
@@ -12,4 +12,4 @@ export const useSidebarStore = create<SidebarState>((set) => ({
   openSidebar: () => set({ isOpen: true }),
   closeSidebar: () => set({ isOpen: false }),
   toggleSidebar: () => set((state) => ({ isOpen: !state.isOpen })),
-})); 
+}));

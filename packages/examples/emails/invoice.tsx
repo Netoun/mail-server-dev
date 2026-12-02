@@ -1,4 +1,16 @@
-import { Body, Column, Container, Head, Heading, Hr, Html, Preview, Row, Section, Text } from "@react-email/components";
+import {
+  Body,
+  Column,
+  Container,
+  Head,
+  Heading,
+  Hr,
+  Html,
+  Preview,
+  Row,
+  Section,
+  Text,
+} from "@react-email/components";
 
 interface InvoiceLine {
   label: string;
@@ -51,7 +63,12 @@ InvoiceEmail.PreviewProps = {} satisfies InvoiceEmailProps;
 export default InvoiceEmail;
 
 const body = { backgroundColor: "#f4f4f5", fontFamily: "system-ui, sans-serif" };
-const container = { backgroundColor: "#ffffff", margin: "40px auto", padding: "32px", maxWidth: "480px" };
+const container = {
+  backgroundColor: "#ffffff",
+  margin: "40px auto",
+  padding: "32px",
+  maxWidth: "480px",
+};
 const heading = { fontSize: "22px", color: "#18181b" };
 const text = { fontSize: "15px", color: "#3f3f46" };
 const amount = { ...text, textAlign: "right" as const };

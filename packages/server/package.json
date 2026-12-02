@@ -1,8 +1,8 @@
 {
-	"name": "server",
-	"private": true,
-	"type": "module",
-	"scripts": {
-		"dev": "cargo watch -x run"
-	}
+  "name": "server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cargo watch -x run"
+  }
 }

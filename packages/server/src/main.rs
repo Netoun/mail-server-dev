@@ -145,9 +145,11 @@ mod tests {
 
         // Verify that the mail was deleted
         let count: i64 = conn
-            .query_row("SELECT COUNT(*) FROM mails WHERE id = ?", [mail_id], |row| {
-                row.get(0)
-            })
+            .query_row(
+                "SELECT COUNT(*) FROM mails WHERE id = ?",
+                [mail_id],
+                |row| row.get(0),
+            )
             .unwrap();
         assert_eq!(count, 0);
 

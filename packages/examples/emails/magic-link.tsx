@@ -1,4 +1,14 @@
-import { Body, CodeInline, Container, Head, Heading, Html, Link, Preview, Text } from "@react-email/components";
+import {
+  Body,
+  CodeInline,
+  Container,
+  Head,
+  Heading,
+  Html,
+  Link,
+  Preview,
+  Text,
+} from "@react-email/components";
 
 interface MagicLinkEmailProps {
   loginUrl?: string;
@@ -37,5 +47,10 @@ const container = { margin: "40px auto", padding: "0 24px", maxWidth: "480px" };
 const heading = { fontSize: "22px", color: "#18181b" };
 const link = { fontSize: "15px", color: "#2563eb", textDecoration: "underline" };
 const text = { fontSize: "15px", color: "#3f3f46" };
-const codeStyle = { fontSize: "20px", letterSpacing: "4px", padding: "8px 12px", backgroundColor: "#f4f4f5" };
+const codeStyle = {
+  fontSize: "20px",
+  letterSpacing: "4px",
+  padding: "8px 12px",
+  backgroundColor: "#f4f4f5",
+};
 const muted = { fontSize: "13px", color: "#71717a", marginTop: "24px" };

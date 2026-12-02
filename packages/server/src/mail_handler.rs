@@ -1,9 +1,9 @@
 use crate::models::{Attachment, StoredMail};
-use std::borrow::Cow;
-use tokio::{io, sync::broadcast};
 use mail_parser::{Message, MessageParser, MimeHeaders};
 use mailin_embedded::{Handler, Response, response::OK};
 use rusqlite::Connection;
+use std::borrow::Cow;
+use tokio::{io, sync::broadcast};
 
 #[derive(Clone)]
 pub struct MailinHandler {
@@ -170,4 +170,3 @@ impl Handler for MailinHandler {
         OK
     }
 }
-

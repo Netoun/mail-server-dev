@@ -15,7 +15,7 @@ rusqlite = { version = "0.31", features = ["bundled"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tower-http = { version = "0.5", features = ["cors", "fs"] }
-mailin-embedded = { features = ["rtls"], version = "0.8.3"}
+mailin-embedded = { features = ["rtls"], version = "0.8.3" }
 mail-parser = "0.11"
 futures-util = "0.3"
 async-stream = "0.3"

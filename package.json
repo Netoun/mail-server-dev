@@ -3,25 +3,20 @@
   "version": "0.2.0",
   "private": true,
   "description": "Local SMTP server and web inbox for catching the mail your app sends in development.",
+  "homepage": "https://github.com/Netoun/mail-server-dev#readme",
+  "bugs": {
+    "url": "https://github.com/Netoun/mail-server-dev/issues"
+  },
   "license": "MIT",
   "author": "Netoun",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Netoun/mail-server-dev.git"
   },
-  "bugs": {
-    "url": "https://github.com/Netoun/mail-server-dev/issues"
-  },
-  "homepage": "https://github.com/Netoun/mail-server-dev#readme",
+  "workspaces": [
+    "packages/*"
+  ],
   "type": "module",
-  "devDependencies": {
-    "@types/bun": "1.4.4",
-    "husky": "9.1.7",
-    "knip": "6.45.1",
-    "release-it": "^19.0.5",
-    "typescript": "7.0.2",
-    "vite-plus": "catalog:"
-  },
   "scripts": {
     "dev": "bun run --filter '*' dev",
     "build:web": "bun run --filter web build",
@@ -36,9 +31,14 @@
     "prepare": "husky",
     "release": "release-it"
   },
-  "workspaces": [
-    "packages/*"
-  ],
+  "devDependencies": {
+    "@types/bun": "1.4.4",
+    "husky": "9.1.7",
+    "knip": "6.45.1",
+    "release-it": "^19.0.5",
+    "typescript": "7.0.2",
+    "vite-plus": "catalog:"
+  },
   "overrides": {
     "vite": "catalog:"
   },

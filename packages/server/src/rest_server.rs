@@ -1,23 +1,23 @@
 use crate::models::{Attachment, StoredMail};
+use async_stream::stream as async_stream;
+use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::{
+    Json, Router,
     extract::{Path, Request},
     response::{Html, IntoResponse},
     routing::{delete, get},
-    Json, Router,
 };
-use axum::response::sse::{Event, KeepAlive, Sse};
 use futures_util::stream::Stream;
+use rusqlite::Connection;
 use std::sync::Arc;
 use std::{convert::Infallible, fs};
-use tokio::sync::broadcast;
 use tokio::net::TcpListener;
+use tokio::sync::broadcast;
 use tower::service_fn;
 use tower_http::{
     cors::{Any, CorsLayer},
     services::ServeDir,
 };
-use async_stream::stream as async_stream;
-use rusqlite::Connection;
 
 pub struct RestServer {
     db_path: String,
@@ -32,40 +32,52 @@ impl RestServer {
     pub async fn run(self: Arc<Self>) {
         let cors = CorsLayer::new().allow_origin(Any);
         let api_port = std::env::var("API_PORT").unwrap_or_else(|_| "1080".to_string());
-        let static_path =
-            std::env::var("STATIC_DIR").unwrap_or_else(|_| "/app/public".to_string());
+        let static_path = std::env::var("STATIC_DIR").unwrap_or_else(|_| "/app/public".to_string());
         println!("[Static] Serving static files from: {}", static_path);
 
-        let static_files = ServeDir::new(&static_path).not_found_service(service_fn(
-            |_req: Request| async { Ok::<_, Infallible>(spa_fallback().await.into_response()) },
-        ));
+        let static_files =
+            ServeDir::new(&static_path).not_found_service(service_fn(|_req: Request| async {
+                Ok::<_, Infallible>(spa_fallback().await.into_response())
+            }));
 
         let app = Router::new()
-            .route("/api/mails", get({
-                let this = Arc::clone(&self);
-                move || {
-                    let this = Arc::clone(&this);
-                    async move { this.list_mails().await }
-                }
-            }))
-            .route("/api/mails/:id", get({
-                let this = Arc::clone(&self);
-                move |Path(id): Path<i64>| {
-                    let this = Arc::clone(&this);
-                    async move { this.get_mail(id).await }
-                }
-            }))
-            .route("/api/mails/:id", delete({
-                let this = Arc::clone(&self);
-                move |Path(id): Path<i64>| {
-                    let this = Arc::clone(&this);
-                    async move { this.delete_mail(id).await }
-                }
-            }))
-            .route("/api/events", get({
-                let sender = self.sender.clone();
-                move || sse_events(sender.clone())
-            }))
+            .route(
+                "/api/mails",
+                get({
+                    let this = Arc::clone(&self);
+                    move || {
+                        let this = Arc::clone(&this);
+                        async move { this.list_mails().await }
+                    }
+                }),
+            )
+            .route(
+                "/api/mails/:id",
+                get({
+                    let this = Arc::clone(&self);
+                    move |Path(id): Path<i64>| {
+                        let this = Arc::clone(&this);
+                        async move { this.get_mail(id).await }
+                    }
+                }),
+            )
+            .route(
+                "/api/mails/:id",
+                delete({
+                    let this = Arc::clone(&self);
+                    move |Path(id): Path<i64>| {
+                        let this = Arc::clone(&this);
+                        async move { this.delete_mail(id).await }
+                    }
+                }),
+            )
+            .route(
+                "/api/events",
+                get({
+                    let sender = self.sender.clone();
+                    move || sse_events(sender.clone())
+                }),
+            )
             .nest_service("/api/attachments", ServeDir::new("./attachments"))
             .nest_service("/", static_files)
             .layer(cors);
@@ -147,10 +159,7 @@ impl RestServer {
         .unwrap()
     }
 
-    async fn delete_mail(
-        self: Arc<Self>,
-        id: i64,
-    ) -> Result<(), axum::http::StatusCode> {
+    async fn delete_mail(self: Arc<Self>, id: i64) -> Result<(), axum::http::StatusCode> {
         let db_path = self.db_path.clone();
         tokio::task::spawn_blocking(move || {
             let conn = Connection::open(&db_path)
@@ -212,8 +221,7 @@ impl RestServer {
 }
 
 async fn spa_fallback() -> Html<String> {
-    let static_path =
-        std::env::var("STATIC_DIR").unwrap_or_else(|_| "/app/public".to_string());
+    let static_path = std::env::var("STATIC_DIR").unwrap_or_else(|_| "/app/public".to_string());
     let index_path = format!("{}/index.html", static_path);
 
     match fs::read_to_string(&index_path) {
@@ -237,4 +245,3 @@ async fn sse_events(
     };
     Sse::new(stream).keep_alive(KeepAlive::default())
 }
-

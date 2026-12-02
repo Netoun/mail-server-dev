@@ -17,4 +17,3 @@
     "before:init": ["git pull origin main"]
   }
 }
-

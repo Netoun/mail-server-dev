@@ -38,4 +38,3 @@ pub fn init_db(db_path: &str) -> Result<Connection, rusqlite::Error> {
 
     Ok(conn)
 }
-

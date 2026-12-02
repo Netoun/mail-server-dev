@@ -5,13 +5,11 @@ import { Header } from "./header";
 import { mainStyles } from "./container.css";
 
 export function Container({ children }: { children: ComponentChildren }) {
-    return (
-        <div class={containerStyles}>
-            <Header />
-            <Sidebar />
-            <main class={mainStyles}>  
-                {children}
-            </main>
-        </div>
-    );
+  return (
+    <div class={containerStyles}>
+      <Header />
+      <Sidebar />
+      <main class={mainStyles}>{children}</main>
+    </div>
+  );
 }
