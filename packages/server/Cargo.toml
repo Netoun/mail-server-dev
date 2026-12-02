@@ -1,7 +1,11 @@
 [package]
 name = "server"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
+description = "Local SMTP server and web inbox for catching the mail your app sends in development"
+license = "MIT"
+repository = "https://github.com/Netoun/mail-server-dev"
+publish = false
 
 [dependencies]
 axum = "0.7"

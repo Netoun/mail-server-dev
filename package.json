@@ -1,7 +1,19 @@
 {
   "name": "mail-server-dev",
-  "type": "module",
   "version": "0.2.0",
+  "private": true,
+  "description": "Local SMTP server and web inbox for catching the mail your app sends in development.",
+  "license": "MIT",
+  "author": "Netoun",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Netoun/mail-server-dev.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Netoun/mail-server-dev/issues"
+  },
+  "homepage": "https://github.com/Netoun/mail-server-dev#readme",
+  "type": "module",
   "devDependencies": {
     "@types/bun": "latest",
     "@types/node": "^24.0.4",
