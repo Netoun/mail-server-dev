@@ -1,5 +1,6 @@
 {
   "lockfileVersion": 1,
+  "configVersion": 0,
   "workspaces": {
     "": {
       "name": "mail-server-dev",
@@ -7,8 +8,6 @@
         "@types/bun": "latest",
         "@types/node": "^24.0.4",
         "release-it": "^19.0.5",
-      },
-      "peerDependencies": {
         "typescript": "^5.8.3",
       },
     },

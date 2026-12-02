@@ -12,8 +12,8 @@ coverage
 
 # logs
 logs
-_.log
-report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
+*.log
+report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 # dotenv environment variable files
 .env
@@ -32,8 +32,12 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 
 # Finder (MacOS) folder config
 .DS_Store
-**/target/
-packages/server/*.db
+# rust
+target/
 
-# attachments
-packages/server/attachments/
+# server runtime data (cargo run writes them in its working directory)
+*.db
+attachments/
+
+# react-email preview
+.react-email/

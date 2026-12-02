@@ -1,19 +1,15 @@
 {
   "name": "mail-server-dev",
-  "module": "index.ts",
   "type": "module",
   "version": "0.2.0",
   "devDependencies": {
     "@types/bun": "latest",
     "@types/node": "^24.0.4",
-    "release-it": "^19.0.5"
-  },
-  "peerDependencies": {
+    "release-it": "^19.0.5",
     "typescript": "^5.8.3"
   },
   "scripts": {
     "dev": "bun run --filter '*' dev",
-    "build:server": "bun run --filter 'server' build",
     "build:web": "bun run --filter 'web' build",
     "release": "release-it"
   },
