@@ -1,0 +1,7 @@
+[install]
+exact = true
+# Only install versions published at least two weeks ago (seconds).
+minimumReleaseAge = 1209600
+
+[run]
+shell = "bun"

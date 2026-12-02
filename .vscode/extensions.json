@@ -1,0 +1,6 @@
+{
+  "recommendations": [
+    "VoidZero.vite-plus-extension-pack",
+    "rust-lang.rust-analyzer"
+  ]
+}
