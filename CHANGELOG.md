@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The raw RFC 822 message of every mail is stored (`raw` column, added to existing databases
+  on startup; older mails have it empty).
 - HTML / Text switch in the mail detail; a button is disabled when the mail has no such part.
 
 - MIT `LICENSE` file, package metadata and community files (contributing guide, code of

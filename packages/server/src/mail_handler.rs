@@ -48,16 +48,17 @@ impl MailinHandler {
 
         // Insert mail record first to get the ID
         conn.execute(
-            "INSERT INTO mails (from_address, from_name, to_address, to_name, subject, html, text, date, is_read) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)",
-            [
-                from_address.clone(),
-                from_name.to_string(),
-                to_address.clone(),
-                to_name.to_string(),
-                subject.clone(),
-                html.clone(),
-                text.clone(),
-                date.clone(),
+            "INSERT INTO mails (from_address, from_name, to_address, to_name, subject, html, text, date, is_read, raw) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
+            rusqlite::params![
+                from_address,
+                from_name,
+                to_address,
+                to_name,
+                subject,
+                html,
+                text,
+                date,
+                self.buffer,
             ],
         )
         .map_err(storage_error)?;
@@ -248,6 +249,60 @@ mod tests {
             })
             .unwrap();
         assert_eq!((subject.as_str(), to.as_str()), ("", ""));
+    }
+
+    #[test]
+    fn stores_the_raw_message_sent_over_smtp_byte_for_byte() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::{TcpListener, TcpStream};
+
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("mails.db").to_string_lossy().to_string();
+        init_db(&db_path).unwrap();
+        let (sender, _) = broadcast::channel(4);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn({
+            let db_path = db_path.clone();
+            move || {
+                let mut server = mailin_embedded::Server::new(MailinHandler::new(db_path, sender));
+                server.with_name("example.com").with_tcp_listener(listener);
+                let _ = server.serve();
+            }
+        });
+
+        // Non-ASCII bytes, odd spacing and a line starting with a dot (dot-stuffed on the wire)
+        let raw: &[u8] = b"From: a@example.com\r\nSubject: caf\xc3\xa9\r\nX-Odd:  spaced \r\n\r\nBody \xff\xfe\r\n.dot line\r\nlast\r\n";
+        let stream = TcpStream::connect(addr).unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut writer = stream;
+        let reply = |reader: &mut BufReader<TcpStream>| loop {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            if line.as_bytes().get(3) != Some(&b'-') {
+                return line;
+            }
+        };
+        reply(&mut reader);
+        for command in [
+            "EHLO client.example.com\r\n",
+            "MAIL FROM:<a@example.com>\r\n",
+            "RCPT TO:<b@example.com>\r\n",
+            "DATA\r\n",
+        ] {
+            writer.write_all(command.as_bytes()).unwrap();
+            assert!(reply(&mut reader).starts_with(['2', '3']));
+        }
+        writer
+            .write_all(b"From: a@example.com\r\nSubject: caf\xc3\xa9\r\nX-Odd:  spaced \r\n\r\nBody \xff\xfe\r\n..dot line\r\nlast\r\n.\r\n")
+            .unwrap();
+        assert!(reply(&mut reader).starts_with("250"));
+
+        let conn = Connection::open(&db_path).unwrap();
+        let stored: Vec<u8> = conn
+            .query_row("SELECT raw FROM mails", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(stored, raw);
     }
 
     #[test]

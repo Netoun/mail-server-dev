@@ -44,5 +44,16 @@ pub fn init_db(db_path: &str) -> Result<Connection, rusqlite::Error> {
         [],
     )?;
 
+    // Raw RFC 822 message; mails stored before this column existed keep an empty value
+    let has_raw = conn
+        .prepare("SELECT 1 FROM pragma_table_info('mails') WHERE name = 'raw'")?
+        .exists([])?;
+    if !has_raw {
+        conn.execute(
+            "ALTER TABLE mails ADD COLUMN raw BLOB NOT NULL DEFAULT x''",
+            [],
+        )?;
+    }
+
     Ok(conn)
 }
