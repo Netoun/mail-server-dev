@@ -17,6 +17,11 @@ All notable changes to this project are documented here. The format follows
 - Neutral sample emails (`packages/examples`): welcome, sign-in link, and an invoice with CSV
   and JSON attachments.
 
+### Fixed
+
+- The server stops cleanly on SIGTERM and SIGINT (exit code 0), so `docker stop` no longer waits
+  for the 10 s SIGKILL.
+
 ### Changed
 
 - The image builds from the locked Cargo workspace on a pinned stable Rust toolchain, and

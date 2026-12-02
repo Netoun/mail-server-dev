@@ -44,13 +44,18 @@ impl RestServer {
         }
     }
 
-    pub async fn run(self: Arc<Self>) {
+    pub async fn run(
+        self: Arc<Self>,
+        shutdown: impl std::future::Future<Output = ()> + Send + 'static,
+    ) {
         let api_port = std::env::var("API_PORT").unwrap_or_else(|_| "1080".to_string());
         let app = self.router();
         let bind_addr = format!("0.0.0.0:{}", api_port);
         let listener = TcpListener::bind(&bind_addr).await.unwrap();
         println!("API REST listening on {}", listener.local_addr().unwrap());
-        let _ = axum::serve(listener, app.into_make_service()).await;
+        let _ = axum::serve(listener, app.into_make_service())
+            .with_graceful_shutdown(shutdown)
+            .await;
     }
 
     pub(crate) fn router(self: Arc<Self>) -> Router {

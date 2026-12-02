@@ -8,6 +8,7 @@ use db::init_db;
 use rest_server::RestServer;
 use smtp_server::SmtpServer;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::broadcast;
 
 #[tokio::main]
@@ -23,8 +24,31 @@ async fn main() {
     let smtp_server = SmtpServer::new(db_path.clone(), sender.clone());
     let rest_server = Arc::new(RestServer::new(db_path.clone(), sender.clone()));
     let smtp_fut = smtp_server.run();
-    let rest_fut = rest_server.run();
-    let _ = tokio::join!(smtp_fut, rest_fut);
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let rest_task = tokio::spawn(rest_server.run(async {
+        let _ = stop_rx.await;
+    }));
+    tokio::select! {
+        _ = shutdown_signal() => {
+            let _ = stop_tx.send(());
+            // Open SSE streams can hold the graceful shutdown: give it a moment, then leave.
+            let _ = tokio::time::timeout(Duration::from_secs(1), rest_task).await;
+        }
+        _ = smtp_fut => {}
+    }
+    // The SMTP server blocks a thread that cannot be cancelled, so exit explicitly.
+    std::process::exit(0);
+}
+
+/// Resolves on SIGINT or SIGTERM.
+async fn shutdown_signal() {
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut term = signal(SignalKind::terminate()).expect("install SIGTERM handler");
+    let mut int = signal(SignalKind::interrupt()).expect("install SIGINT handler");
+    tokio::select! {
+        _ = term.recv() => {}
+        _ = int.recv() => {}
+    }
 }
 
 #[cfg(test)]
@@ -33,6 +57,20 @@ mod tests {
     use rusqlite::Connection;
     use tempfile::TempDir;
     use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn test_shutdown_signal_resolves_on_sigterm() {
+        let waiter = tokio::spawn(shutdown_signal());
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        std::process::Command::new("kill")
+            .args(["-TERM", &std::process::id().to_string()])
+            .status()
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), waiter)
+            .await
+            .expect("shutdown_signal did not resolve")
+            .unwrap();
+    }
 
     fn setup_test_db() -> (TempDir, String) {
         let temp_dir = TempDir::new().unwrap();
