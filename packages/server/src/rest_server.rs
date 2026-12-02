@@ -26,7 +26,10 @@ impl RestServer {
         Self { db_path, sender }
     }
 
-    pub async fn run(self: Arc<Self>) {
+    pub async fn run(
+        self: Arc<Self>,
+        shutdown: impl std::future::Future<Output = ()> + Send + 'static,
+    ) {
         let api_port = std::env::var("API_PORT").unwrap_or_else(|_| "1080".to_string());
         let static_path = std::env::var("STATIC_DIR").unwrap_or_else(|_| "/app/public".to_string());
         println!("[Static] Serving static files from: {}", static_path);
@@ -79,7 +82,9 @@ impl RestServer {
         let bind_addr = format!("0.0.0.0:{}", api_port);
         let listener = TcpListener::bind(&bind_addr).await.unwrap();
         println!("API REST listening on {}", listener.local_addr().unwrap());
-        let _ = axum::serve(listener, app.into_make_service()).await;
+        let _ = axum::serve(listener, app.into_make_service())
+            .with_graceful_shutdown(shutdown)
+            .await;
     }
 
     async fn list_mails(self: Arc<Self>) -> impl IntoResponse {
