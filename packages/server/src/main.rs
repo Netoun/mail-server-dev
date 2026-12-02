@@ -64,6 +64,33 @@ mod tests {
     }
 
     #[test]
+    fn test_existing_database_without_raw_is_migrated() {
+        let temp_dir = TempDir::new().unwrap();
+        let db_path = temp_dir.path().join("old.db").to_str().unwrap().to_string();
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "CREATE TABLE mails (id INTEGER PRIMARY KEY AUTOINCREMENT, from_address TEXT, from_name TEXT, to_address TEXT, to_name TEXT, subject TEXT, html TEXT, text TEXT, date TEXT, is_read INTEGER DEFAULT 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute("INSERT INTO mails (subject) VALUES ('old')", [])
+            .unwrap();
+        drop(conn);
+
+        init_db(&db_path).unwrap();
+        init_db(&db_path).unwrap();
+
+        let conn = Connection::open(&db_path).unwrap();
+        let (subject, raw): (String, Vec<u8>) = conn
+            .query_row("SELECT subject, raw FROM mails", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(subject, "old");
+        assert!(raw.is_empty());
+    }
+
+    #[test]
     fn test_insert_and_retrieve_mail() {
         let (_temp_dir, db_path) = setup_test_db();
         let conn = Connection::open(&db_path).unwrap();
