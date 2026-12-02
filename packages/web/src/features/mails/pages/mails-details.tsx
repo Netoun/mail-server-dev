@@ -4,7 +4,6 @@ import {
   mailDetailsContainer,
   mailHeader,
   mailMeta,
-  mailBody,
   mailSignature,
   mailFooter,
   mailHeaderContent,
@@ -18,6 +17,7 @@ import {
 import dayjs from "dayjs";
 import { useLocation } from "preact-iso";
 import { Attachments } from "../components/attachments";
+import { MailBody } from "../components/mail-body";
 
 type MailDetailsProps = {
   id: string;
@@ -126,7 +126,7 @@ export const MailDetails = ({ id }: MailDetailsProps) => {
         </div>
       </div>
       <div class={mailBodyContainer}>
-        <div class={mailBody} dangerouslySetInnerHTML={{ __html: data.html }} />
+        <MailBody html={data.html} text={data.text} />
       </div>
       <Attachments attachments={data.attachments} />
       <div class={mailFooter}>

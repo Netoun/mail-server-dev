@@ -77,11 +77,6 @@ export const mailHeaderReplyTo = style({
   fontSize: "0.9rem",
 });
 
-export const mailBody = style({
-  fontSize: 15,
-  lineHeight: 1.7,
-});
-
 export const mailBodyContainer = style({
   display: "flex",
   flexDirection: "column",

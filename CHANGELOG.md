@@ -37,6 +37,8 @@ All notable changes to this project are documented here. The format follows
 
 - The API no longer sends `Access-Control-Allow-Origin: *`, which let any web page open in the
   browser read the captured mail.
+- Mail HTML renders in a sandboxed iframe, so a received message can no longer run script in
+  the inbox.
 
 ## [0.2.0] - 2025-10-31
 
