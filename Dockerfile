@@ -1,74 +1,43 @@
-# ---- Build frontend ----
-FROM oven/bun:1.3 AS web-builder
+# syntax=docker/dockerfile:1
+
+# ---- Web UI ----
+# The UI is static output, so it is built once on the build platform, not under emulation.
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.4 AS web
 WORKDIR /app
-
-# Copy all package.json files from workspace packages (required for frozen lockfile)
-COPY packages/web/ ./packages/web/
-COPY packages/server/package.json ./packages/server/
-COPY packages/examples/package.json ./packages/examples/
-
-# Copy workspace files for dependency resolution
-COPY bun.lock package.json ./
-
-# Install dependencies (cached unless package files change)
+ENV HUSKY=0
+COPY package.json bun.lock bunfig.toml ./
+COPY packages/web/package.json packages/web/
 RUN --mount=type=cache,target=/root/.bun/install/cache \
-    bun install --frozen-lockfile
+    bun install --frozen-lockfile --filter web
+COPY packages/web packages/web
+RUN bun run --filter web build
 
-# Copy source code (invalidates cache when source changes)
-
-# Build
-WORKDIR /app/packages/web
-RUN bun run build
-
-# ---- Build backend ----
-FROM alpine:3.19 AS builder
+# ---- Server (static musl binary) ----
+FROM rust:1.94-alpine AS server
 WORKDIR /app
-
-# Install system dependencies (cached unless dependencies change)
-RUN apk add --no-cache build-base openssl-dev sqlite-dev curl musl-dev gcc
-
-# Install Rust (cached unless Rust version changes)
-RUN curl https://sh.rustup.rs -sSf | sh -s -- -y --default-toolchain nightly --profile minimal
-ENV PATH="/root/.cargo/bin:${PATH}"
-RUN rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
-
-# Setup Cargo config (cached)
-RUN mkdir -p /root/.cargo && \
-    echo '[target.x86_64-unknown-linux-musl]' > /root/.cargo/config.toml && \
-    echo 'linker = "gcc"' >> /root/.cargo/config.toml && \
-    echo '[target.aarch64-unknown-linux-musl]' >> /root/.cargo/config.toml && \
-    echo 'linker = "gcc"' >> /root/.cargo/config.toml
-
-# Copy dependency files first for better caching
-COPY packages/server/Cargo.toml packages/server/Cargo.lock* ./
-
-# Copy source code
-COPY packages/server/src ./src
-
-# Build with BuildKit cache mount for Cargo dependencies
+RUN apk add --no-cache musl-dev
+# Install the toolchain pinned in rust-toolchain.toml in its own cached layer.
+COPY rust-toolchain.toml ./
+RUN rustup show active-toolchain
+COPY Cargo.toml Cargo.lock ./
+COPY packages/server packages/server
 ARG TARGETPLATFORM
-ARG BUILDPLATFORM
-RUN --mount=type=cache,target=/root/.cargo/registry \
-    --mount=type=cache,target=/root/.cargo/git \
-    --mount=type=cache,target=/app/target \
-    if [ "$TARGETPLATFORM" = "linux/amd64" ]; then \
-        TARGET=x86_64-unknown-linux-musl; \
-    elif [ "$TARGETPLATFORM" = "linux/arm64" ]; then \
-        TARGET=aarch64-unknown-linux-musl; \
-    else \
-        TARGET=x86_64-unknown-linux-musl; \
-    fi && \
-    cargo build --release --target $TARGET && \
-    strip target/$TARGET/release/server && \
-    cp target/$TARGET/release/server /app/server-binary
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,id=cargo-target-$TARGETPLATFORM,target=/app/target \
+    cargo build --release --locked -p server && \
+    cp target/release/server /app/server-binary
 
-# ---- Runtime stage ultra-minimal ----
+# ---- Runtime ----
 FROM scratch
+LABEL org.opencontainers.image.title="mail-server-dev" \
+      org.opencontainers.image.description="Local SMTP server and web inbox for catching the mail your app sends in development" \
+      org.opencontainers.image.source="https://github.com/Netoun/mail-server-dev" \
+      org.opencontainers.image.licenses="MIT"
 WORKDIR /app
-# Copy the binary from the fixed location in builder stage
-COPY --from=builder /app/server-binary /app/server
-COPY --from=web-builder /app/packages/web/dist /app/public
-ENV STATIC_DIR=/app/public
-ENV API_PORT=1080
+COPY --from=server /app/server-binary /app/server
+COPY --from=web /app/packages/web/dist /app/public
+ENV STATIC_DIR=/app/public \
+    API_PORT=1080 \
+    SMTP_PORT=1025
 EXPOSE 1080 1025
-CMD ["/app/server"] 
+CMD ["/app/server"]
