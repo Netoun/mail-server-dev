@@ -49,16 +49,17 @@ impl MailinHandler {
 
         // Insert mail record first to get the ID
         conn.execute(
-            "INSERT INTO mails (from_address, from_name, to_address, to_name, subject, html, text, date, is_read) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)",
-            [
-                from_address.clone(),
-                from_name.to_string(),
-                to_address.clone(),
-                to_name.to_string(),
-                subject.clone(),
-                html.clone(),
-                text.clone(),
-                date.clone(),
+            "INSERT INTO mails (from_address, from_name, to_address, to_name, subject, html, text, date, is_read, raw) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
+            rusqlite::params![
+                from_address,
+                from_name,
+                to_address,
+                to_name,
+                subject,
+                html,
+                text,
+                date,
+                self.buffer,
             ],
         )
         .map_err(storage_error)?;
@@ -248,6 +249,20 @@ mod tests {
             })
             .unwrap();
         assert_eq!((subject.as_str(), to.as_str()), ("", ""));
+    }
+
+    #[test]
+    fn stores_the_raw_message_byte_for_byte() {
+        let (mut handler, _dir) = handler_with_db();
+        let raw: &[u8] = b"From: a@example.com\r\nSubject: caf\xc3\xa9\r\nX-Odd:  spaced \r\n\r\nBody \xff\xfe\r\n.\r\n";
+        handler.data_start("example.com", "a@example.com", false, &[]);
+        handler.data(raw).unwrap();
+        assert_eq!(handler.data_end().code, 250);
+        let conn = Connection::open(&handler.db_path).unwrap();
+        let stored: Vec<u8> = conn
+            .query_row("SELECT raw FROM mails", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(stored, raw);
     }
 
     #[test]

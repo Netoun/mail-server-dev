@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The raw RFC 822 message of every mail is stored (`raw` column, added to existing databases
+  on startup; older mails have it empty).
 - MIT `LICENSE` file, package metadata and community files (contributing guide, code of
   conduct, security policy, issue and pull request templates).
 - Images are also published to `ghcr.io/netoun/mail-server-dev`, and every push to `main`
