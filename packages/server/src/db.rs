@@ -1,8 +1,16 @@
 use rusqlite::Connection;
 
+/// Open the database with foreign keys enforced, so deleting a mail also deletes its
+/// attachment rows.
+pub fn open_db(db_path: &str) -> Result<Connection, rusqlite::Error> {
+    let conn = Connection::open(db_path)?;
+    conn.pragma_update(None, "foreign_keys", "ON")?;
+    Ok(conn)
+}
+
 /// Initialize the database with the necessary tables
 pub fn init_db(db_path: &str) -> Result<Connection, rusqlite::Error> {
-    let conn = Connection::open(db_path)?;
+    let conn = open_db(db_path)?;
 
     // Create mails table
     conn.execute(

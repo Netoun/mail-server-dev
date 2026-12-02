@@ -8,7 +8,7 @@ use axum::{
     routing::{delete, get},
 };
 use futures_util::stream::Stream;
-use rusqlite::Connection;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::{convert::Infallible, fs};
 use tokio::net::TcpListener;
@@ -19,15 +19,41 @@ use tower_http::services::ServeDir;
 pub struct RestServer {
     db_path: String,
     sender: broadcast::Sender<StoredMail>,
+    attachments_dir: PathBuf,
 }
 
 impl RestServer {
     pub fn new(db_path: String, sender: broadcast::Sender<StoredMail>) -> Self {
-        Self { db_path, sender }
+        Self {
+            db_path,
+            sender,
+            attachments_dir: PathBuf::from("./attachments"),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_attachments_dir(
+        db_path: String,
+        sender: broadcast::Sender<StoredMail>,
+        attachments_dir: PathBuf,
+    ) -> Self {
+        Self {
+            db_path,
+            sender,
+            attachments_dir,
+        }
     }
 
     pub async fn run(self: Arc<Self>) {
         let api_port = std::env::var("API_PORT").unwrap_or_else(|_| "1080".to_string());
+        let app = self.router();
+        let bind_addr = format!("0.0.0.0:{}", api_port);
+        let listener = TcpListener::bind(&bind_addr).await.unwrap();
+        println!("API REST listening on {}", listener.local_addr().unwrap());
+        let _ = axum::serve(listener, app.into_make_service()).await;
+    }
+
+    pub(crate) fn router(self: Arc<Self>) -> Router {
         let static_path = std::env::var("STATIC_DIR").unwrap_or_else(|_| "/app/public".to_string());
         println!("[Static] Serving static files from: {}", static_path);
 
@@ -36,7 +62,7 @@ impl RestServer {
                 Ok::<_, Infallible>(spa_fallback().await.into_response())
             }));
 
-        let app = Router::new()
+        Router::new()
             .route(
                 "/api/mails",
                 get({
@@ -74,18 +100,14 @@ impl RestServer {
                     move || sse_events(sender.clone())
                 }),
             )
-            .nest_service("/api/attachments", ServeDir::new("./attachments"))
-            .nest_service("/", static_files);
-        let bind_addr = format!("0.0.0.0:{}", api_port);
-        let listener = TcpListener::bind(&bind_addr).await.unwrap();
-        println!("API REST listening on {}", listener.local_addr().unwrap());
-        let _ = axum::serve(listener, app.into_make_service()).await;
+            .nest_service("/api/attachments", ServeDir::new(&self.attachments_dir))
+            .nest_service("/", static_files)
     }
 
     async fn list_mails(self: Arc<Self>) -> impl IntoResponse {
         let db_path = self.db_path.clone();
         let mails = tokio::task::spawn_blocking(move || {
-            let conn = Connection::open(&db_path).unwrap();
+            let conn = crate::db::open_db(&db_path).unwrap();
             let mut stmt = conn
                 .prepare(
                     "SELECT id, from_address, from_name, to_address, to_name, subject, html, text, date, is_read FROM mails ORDER BY date DESC",
@@ -130,7 +152,7 @@ impl RestServer {
     async fn load_attachments_for_mail(&self, mail_id: i64) -> Vec<Attachment> {
         let db_path = self.db_path.clone();
         tokio::task::spawn_blocking(move || {
-            let conn = Connection::open(&db_path).unwrap();
+            let conn = crate::db::open_db(&db_path).unwrap();
             let mut stmt = conn
                 .prepare(
                     "SELECT id, mail_id, filename, content_type, content_disposition, size_bytes, file_url FROM attachments WHERE mail_id = ?",
@@ -156,15 +178,13 @@ impl RestServer {
 
     async fn delete_mail(self: Arc<Self>, id: i64) -> Result<(), axum::http::StatusCode> {
         let db_path = self.db_path.clone();
+        let attachments_dir = self.attachments_dir.clone();
         tokio::task::spawn_blocking(move || {
-            let conn = Connection::open(&db_path)
-                .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?;
-            conn.execute("DELETE FROM mails WHERE id = ?", [id])
-                .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?;
-            Ok::<(), axum::http::StatusCode>(())
+            delete_mail_and_attachments(&db_path, &attachments_dir, id)
+                .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)
         })
         .await
-        .unwrap()
+        .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?
     }
 
     async fn get_mail(
@@ -173,7 +193,7 @@ impl RestServer {
     ) -> Result<Json<StoredMail>, axum::http::StatusCode> {
         let db_path = self.db_path.clone();
         let mail_result = tokio::task::spawn_blocking(move || {
-            let conn = Connection::open(&db_path)
+            let conn = crate::db::open_db(&db_path)
                 .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?;
             let mut stmt = conn
                 .prepare(
@@ -213,6 +233,39 @@ impl RestServer {
 
         Ok(Json(mail))
     }
+}
+
+/// Delete a mail, its attachment rows and the attachment files on disk. Foreign keys are
+/// enforced so the `attachments` rows go with the `mails` row.
+fn delete_mail_and_attachments(
+    db_path: &str,
+    attachments_dir: &std::path::Path,
+    id: i64,
+) -> Result<(), rusqlite::Error> {
+    let conn = crate::db::open_db(db_path)?;
+
+    let file_urls: Vec<String> = {
+        let mut stmt = conn.prepare("SELECT file_url FROM attachments WHERE mail_id = ?")?;
+        let rows = stmt.query_map([id], |row| row.get(0))?;
+        rows.collect::<Result<_, _>>()?
+    };
+
+    conn.execute("DELETE FROM mails WHERE id = ?", [id])?;
+
+    for file_url in file_urls {
+        let file_name = file_url.rsplit('/').next().unwrap_or_default();
+        if file_name.is_empty() {
+            continue;
+        }
+        let path = attachments_dir.join(file_name);
+        if let Err(err) = fs::remove_file(&path)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!("Could not delete attachment {}: {err}", path.display());
+        }
+    }
+
+    Ok(())
 }
 
 async fn spa_fallback() -> Html<String> {

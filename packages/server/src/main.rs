@@ -32,6 +32,7 @@ mod tests {
     use super::*;
     use rusqlite::Connection;
     use tempfile::TempDir;
+    use tower::ServiceExt;
 
     fn setup_test_db() -> (TempDir, String) {
         let temp_dir = TempDir::new().unwrap();
@@ -189,6 +190,88 @@ mod tests {
             )
             .unwrap();
         assert_eq!(attachment_count, 0);
+    }
+
+    #[tokio::test]
+    async fn test_delete_mail_via_api_removes_attachment_rows_and_files() {
+        let (temp_dir, db_path) = setup_test_db();
+        let attachments_dir = temp_dir.path().join("attachments");
+        std::fs::create_dir_all(&attachments_dir).unwrap();
+
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "INSERT INTO mails (from_address, from_name, to_address, to_name, subject, html, text, date, is_read)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                "test@example.com",
+                "Test",
+                "recipient@example.com",
+                "Recipient",
+                "Invoice",
+                "<html>Invoice</html>",
+                "Invoice",
+                "2024-01-01T00:00:00Z",
+                "0",
+            ],
+        )
+        .unwrap();
+        let mail_id = conn.last_insert_rowid();
+
+        let file_name = format!("{mail_id}_0_invoice.pdf");
+        let file_path = attachments_dir.join(&file_name);
+        std::fs::write(&file_path, b"invoice bytes").unwrap();
+        conn.execute(
+            "INSERT INTO attachments (mail_id, filename, content_type, content_disposition, size_bytes, file_url)
+             VALUES (?, ?, ?, ?, ?, ?)",
+            rusqlite::params![
+                mail_id,
+                "invoice.pdf",
+                "application/pdf",
+                "attachment",
+                13i64,
+                format!("/attachments/{file_name}")
+            ],
+        )
+        .unwrap();
+        drop(conn);
+
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(RestServer::with_attachments_dir(
+            db_path.clone(),
+            sender,
+            attachments_dir.clone(),
+        ));
+        let response = server
+            .router()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(axum::http::Method::DELETE)
+                    .uri(format!("/api/mails/{mail_id}"))
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+
+        let conn = Connection::open(&db_path).unwrap();
+        let mail_rows: i64 = conn
+            .query_row("SELECT COUNT(*) FROM mails WHERE id = ?", [mail_id], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let attachment_rows: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM attachments WHERE mail_id = ?",
+                [mail_id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!((mail_rows, attachment_rows), (0, 0));
+        assert!(
+            !file_path.exists(),
+            "the attachment file should be deleted from disk"
+        );
     }
 
     #[test]

@@ -4,7 +4,6 @@ use mailin_embedded::{
     Handler, Response,
     response::{INTERNAL_ERROR, OK, TRANSACTION_FAILED},
 };
-use rusqlite::Connection;
 use tokio::{io, sync::broadcast};
 
 #[derive(Clone)]
@@ -32,7 +31,7 @@ impl MailinHandler {
                 eprintln!("Rejected a message that could not be parsed");
                 TRANSACTION_FAILED
             })?;
-        let conn = Connection::open(&self.db_path).map_err(storage_error)?;
+        let conn = crate::db::open_db(&self.db_path).map_err(storage_error)?;
 
         let (from_address, from_name) = first_address(message.from());
         let (to_address, to_name) = first_address(message.to());
@@ -222,6 +221,7 @@ fn safe_filename(name: Option<&str>, index: usize) -> String {
 mod tests {
     use super::*;
     use crate::db::init_db;
+    use rusqlite::Connection;
 
     fn handler_with_db() -> (MailinHandler, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();

@@ -26,8 +26,9 @@
     "fmt:check": "vp fmt --check",
     "check": "vp check",
     "typecheck": "bun run --filter '*' typecheck",
+    "test:web": "bun run --filter web test",
     "knip": "knip",
-    "verify": "bun run check && bun run typecheck && bun run knip && bun run build:web && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test",
+    "verify": "bun run check && bun run typecheck && bun run test:web && bun run knip && bun run build:web && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test",
     "prepare": "husky"
   },
   "devDependencies": {

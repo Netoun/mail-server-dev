@@ -10,6 +10,8 @@ All notable changes to this project are documented here. The format follows
 
 - The raw RFC 822 message of every mail is stored (`raw` column, added to existing databases
   on startup; older mails have it empty).
+- HTML / Text switch in the mail detail; a button is disabled when the mail has no such part.
+
 - MIT `LICENSE` file, package metadata and community files (contributing guide, code of
   conduct, security policy, issue and pull request templates).
 - Images are also published to `ghcr.io/netoun/mail-server-dev`, and every push to `main`
@@ -30,6 +32,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Deleting a mail removes its attachment rows and the attachment files from `attachments/`;
+  before, the files stayed on disk and accumulated.
 - Text and HTML attachments are stored under their file name; before, they took their body as
   the name, which broke the download link and could crash the SMTP worker.
 - Messages without Subject, Date or To, or that fail to parse, get an SMTP error reply instead
