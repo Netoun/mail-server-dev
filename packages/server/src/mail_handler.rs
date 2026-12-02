@@ -56,11 +56,11 @@ impl Handler for MailinHandler {
         let html = message
             .body_html(0)
             .map(|s| s.to_string())
-            .unwrap_or_else(|| String::new());
+            .unwrap_or_default();
         let text = message
             .body_text(0)
             .map(|s| s.to_string())
-            .unwrap_or_else(|| String::new());
+            .unwrap_or_default();
         let date = message.date().unwrap().to_rfc3339();
 
         // Insert mail record first to get the ID
@@ -105,13 +105,13 @@ impl Handler for MailinHandler {
                 let content_type = headers
                     .iter()
                     .find_map(|header| {
-                        if let mail_parser::HeaderName::ContentType = header.name {
-                            if let mail_parser::HeaderValue::ContentType(ct) = &header.value {
-                                if let Some(subtype) = &ct.c_subtype {
-                                    return Some(format!("{}/{}", ct.c_type, subtype));
-                                } else {
-                                    return Some(ct.c_type.to_string());
-                                }
+                        if let mail_parser::HeaderName::ContentType = header.name
+                            && let mail_parser::HeaderValue::ContentType(ct) = &header.value
+                        {
+                            if let Some(subtype) = &ct.c_subtype {
+                                return Some(format!("{}/{}", ct.c_type, subtype));
+                            } else {
+                                return Some(ct.c_type.to_string());
                             }
                         }
                         None

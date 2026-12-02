@@ -53,7 +53,7 @@ mod tests {
             .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('mails', 'attachments')")
             .unwrap();
         let tables: Vec<String> = stmt
-            .query_map([], |row| Ok(row.get(0)?))
+            .query_map([], |row| row.get(0))
             .unwrap()
             .map(|r| r.unwrap())
             .collect();
