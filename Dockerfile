@@ -2,7 +2,7 @@
 
 # ---- Web UI ----
 # The UI is static output, so it is built once on the build platform, not under emulation.
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.4 AS web
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.5 AS web
 WORKDIR /app
 ENV HUSKY=0
 COPY package.json bun.lock bunfig.toml ./
