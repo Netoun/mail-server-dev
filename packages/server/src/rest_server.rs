@@ -14,10 +14,7 @@ use std::{convert::Infallible, fs};
 use tokio::net::TcpListener;
 use tokio::sync::broadcast;
 use tower::service_fn;
-use tower_http::{
-    cors::{Any, CorsLayer},
-    services::ServeDir,
-};
+use tower_http::services::ServeDir;
 
 pub struct RestServer {
     db_path: String,
@@ -30,7 +27,6 @@ impl RestServer {
     }
 
     pub async fn run(self: Arc<Self>) {
-        let cors = CorsLayer::new().allow_origin(Any);
         let api_port = std::env::var("API_PORT").unwrap_or_else(|_| "1080".to_string());
         let static_path = std::env::var("STATIC_DIR").unwrap_or_else(|_| "/app/public".to_string());
         println!("[Static] Serving static files from: {}", static_path);
@@ -79,8 +75,7 @@ impl RestServer {
                 }),
             )
             .nest_service("/api/attachments", ServeDir::new("./attachments"))
-            .nest_service("/", static_files)
-            .layer(cors);
+            .nest_service("/", static_files);
         let bind_addr = format!("0.0.0.0:{}", api_port);
         let listener = TcpListener::bind(&bind_addr).await.unwrap();
         println!("API REST listening on {}", listener.local_addr().unwrap());

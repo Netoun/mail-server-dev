@@ -31,6 +31,11 @@ All notable changes to this project are documented here. The format follows
 - Text and HTML attachments are stored under their file name; before, they took their body as
   the name, which broke the download link and could crash the SMTP worker.
 
+### Security
+
+- The API no longer sends `Access-Control-Allow-Origin: *`, which let any web page open in the
+  browser read the captured mail.
+
 ## [0.2.0] - 2025-10-31
 
 ### Changed
