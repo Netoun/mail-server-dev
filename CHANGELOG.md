@@ -28,6 +28,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Deleting a mail removes its attachment rows and the attachment files from `attachments/`;
+  before, the files stayed on disk and accumulated.
 - Text and HTML attachments are stored under their file name; before, they took their body as
   the name, which broke the download link and could crash the SMTP worker.
 - Messages without Subject, Date or To, or that fail to parse, get an SMTP error reply instead
