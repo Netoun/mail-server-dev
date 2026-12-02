@@ -1,0 +1,47 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- MIT `LICENSE` file, package metadata and community files (contributing guide, code of
+  conduct, security policy, issue and pull request templates).
+- Images are also published to `ghcr.io/netoun/mail-server-dev`, and every push to `main`
+  publishes an `edge` tag.
+- Neutral sample emails (`packages/examples`): welcome, sign-in link, and an invoice with CSV
+  and JSON attachments.
+
+### Changed
+
+- The image builds from the locked Cargo workspace on a pinned stable Rust toolchain, and
+  carries OCI labels.
+- The web app is named mail-server-dev and ships its own favicon.
+- CI runs rustfmt, clippy, tests, lint, format, type check and knip.
+
+### Removed
+
+- The branded sample templates copied from the react-email starter.
+
+## [0.2.0] - 2025-10-31
+
+### Changed
+
+- Version bump only; first version published on Docker Hub (`0.2.0`, `0.2`, `0`, `latest`).
+
+## [0.1.0] - 2025-10-31
+
+### Added
+
+- SMTP server on port 1025 that stores every message in SQLite.
+- REST API and server-sent events on port 1080, and a web inbox to read and delete
+  mail, with light and dark themes.
+- Attachments stored on disk and served by the API.
+- Multi-arch Docker image (`linux/amd64`, `linux/arm64`).
+
+[Unreleased]: https://github.com/Netoun/mail-server-dev/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Netoun/mail-server-dev/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/Netoun/mail-server-dev/releases/tag/v0.1.0

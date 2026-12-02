@@ -28,14 +28,12 @@
     "typecheck": "bun run --filter '*' typecheck",
     "knip": "knip",
     "verify": "bun run check && bun run typecheck && bun run knip && bun run build:web && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test",
-    "prepare": "husky",
-    "release": "release-it"
+    "prepare": "husky"
   },
   "devDependencies": {
     "@types/bun": "1.4.4",
     "husky": "9.1.7",
     "knip": "6.45.1",
-    "release-it": "^19.0.5",
     "typescript": "7.0.2",
     "vite-plus": "catalog:"
   },
