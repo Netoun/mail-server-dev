@@ -38,7 +38,7 @@ export function Sidebar() {
                     if (window.Notification && Notification.permission === 'granted') {
                         new Notification('📧 New email', {
                             body: mail.subject || 'You have received a new email',
-                            icon: '/vite.svg',
+                            icon: '/favicon.svg',
                         });
                     }
                 }
