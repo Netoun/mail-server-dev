@@ -1,111 +1,103 @@
 # mail-server-dev
 
-![Build Status](https://img.shields.io/github/actions/workflow/status/netoun/mail-server-dev/ci.yml?branch=main&style=flat-square)
-![Docker Image](https://img.shields.io/docker/v/netoun/mail-server-dev?style=flat-square)
-![Docker Pulls](https://img.shields.io/docker/pulls/netoun/mail-server-dev?style=flat-square)
+[![CI](https://github.com/Netoun/mail-server-dev/actions/workflows/ci.yml/badge.svg)](https://github.com/Netoun/mail-server-dev/actions/workflows/ci.yml)
+[![Docker Pulls](https://img.shields.io/docker/pulls/netoun/mail-server-dev)](https://hub.docker.com/r/netoun/mail-server-dev)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 
-A modern, developer-friendly local mail server and inbox for testing and development.
-
----
-
-> **Run locally with Docker in seconds. Instantly receive, browse, and debug emails in a beautiful web UI.**
-
----
+A local SMTP server and web inbox for development. Point your app at it, and every mail it sends
+lands in a browser tab instead of a real mailbox. It ships as a single static binary in a ~10 MB
+Docker image.
 
 ## Features
 
-- Receive emails locally via SMTP (for dev/testing)
-- Browse and search emails in a fast, modern web UI
-- View email details (HTML, text, headers)
-- Delete emails from the inbox
-- Real-time updates (SSE)
-- Theming (light/dark mode)
-- Docker support for easy setup
+- **SMTP on port 1025** accepts every message, with no authentication or relaying.
+- **Web inbox on port 1080** shows each mail's HTML body, sender, recipient and attachments, with
+  a plain-text preview in the list.
+- **Live updates**: new mail appears without a reload (server-sent events), with an optional
+  desktop notification and an unread count in the tab title.
+- **Attachments** are stored and downloadable.
+- **Delete** mail from the inbox. Light and dark themes.
 
----
-
-## Getting Started
-
-### With Docker (recommended)
-
-#### Using the pre-built Docker image
+## Quick start
 
 ```bash
-docker pull netoun/mail-server-dev:latest
-docker run -p 1080:1080 -p 1025:1025 netoun/mail-server-dev
+docker run --rm -p 127.0.0.1:1080:1080 -p 127.0.0.1:1025:1025 netoun/mail-server-dev
 ```
 
-#### Building the image locally
+Open <http://localhost:1080> and configure your app's SMTP client:
 
-```bash
-docker build -t mail-server-dev .
-docker run -p 1080:1080 -p 1025:1025 mail-server-dev
+| Setting  | Value                  |
+| -------- | ---------------------- |
+| Host     | `localhost`            |
+| Port     | `1025`                 |
+| Security | none (no TLS, no auth) |
+
+Images are on Docker Hub (`netoun/mail-server-dev`), and on GHCR
+(`ghcr.io/netoun/mail-server-dev`) from the next release on, for `linux/amd64` and `linux/arm64`. Tags: `latest` and `X.Y.Z` / `X.Y` / `X` for releases,
+`edge` for the current `main`.
+
+With Docker Compose, next to your app:
+
+```yaml
+services:
+  mail:
+    image: netoun/mail-server-dev
+    ports:
+      - "127.0.0.1:1080:1080"
+      - "127.0.0.1:1025:1025"
 ```
 
-Or with docker-compose:
+From another container in the same Compose project, the SMTP host is `mail`, port `1025`.
 
-```bash
-docker-compose up --build
-```
+> [!WARNING]
+> The inbox has no authentication. Anyone who can reach port 1080 can read the captured mail,
+> so publish the ports on `127.0.0.1` as above and never expose them to the internet.
 
-- Web UI: [http://localhost:1080](http://localhost:1080)
-- SMTP server: **localhost:1025**
+## Configuration
 
-### Local Development (optional)
+| Variable     | Default       | Purpose                                |
+| ------------ | ------------- | -------------------------------------- |
+| `SMTP_PORT`  | `1025`        | SMTP listening port                    |
+| `API_PORT`   | `1080`        | Web inbox and REST API port            |
+| `STATIC_DIR` | `/app/public` | Directory of the built web UI to serve |
+
+Mail is stored in SQLite (`mails.db`) and attachments in `attachments/`, both in the working
+directory (`/app` in the image). They live as long as the container.
+
+## Development
+
+Prerequisites: [Bun](https://bun.sh) and [rustup](https://rustup.rs) (the Rust toolchain is
+pinned in `rust-toolchain.toml`).
 
 ```bash
 bun install
 bun run dev
 ```
 
----
-
-## Usage
-
-Configure your app or tool to send emails to:
-
-- **SMTP Host:** `localhost`
-- **SMTP Port:** `1025`
-
-You can use any tool or script to send test emails. Example with `swaks`:
+`bun run dev` starts the server with `cargo watch` (install it with `cargo install cargo-watch`),
+the web UI on <http://localhost:5173> (it proxies `/api` to port 1080), and the email previews
+on <http://localhost:3000>. To send sample mail with attachments:
 
 ```bash
-swaks --to test@example.com --server localhost:1025
+bun run --filter examples send
 ```
 
----
+`bun run verify` runs everything CI checks: lint, format, type check, knip, the web build,
+rustfmt, clippy and the Rust tests.
 
-## Project Structure
+### Structure
 
-- `packages/server/` — Rust backend (SMTP, REST API, DB)
-- `packages/web/` — Preact frontend (UI)
-
----
+```
+packages/server     Rust: SMTP server, SQLite storage, REST API and SSE (axum, mailin-embedded)
+packages/web        Preact + Vite UI (vanilla-extract, TanStack Query, zustand)
+packages/examples   Sample React Email templates and a script that sends them
+```
 
 ## Contributing
 
-PRs and issues welcome!
-
----
-
-## Docker Image
-
-The Docker image is available on:
-
-- **Docker Hub**: `netoun/mail-server-dev:latest`
-- **GitHub Container Registry**: `ghcr.io/netoun/mail-server-dev:latest`
-
-### Available tags
-
-- `latest` - Latest version
-- `main` - Main branch version
-- `v1.x.x` - Tagged versions
+Issues and pull requests are welcome: see [CONTRIBUTING.md](./CONTRIBUTING.md). Report
+vulnerabilities privately as described in [SECURITY.md](./SECURITY.md).
 
 ## License
 
-MIT
-
-## Notes
-
-> [!NOTE]  
-> This project was build with support from AI-assisted coding tools for write codes, optimization and documentation purposes.
+[MIT](./LICENSE)
