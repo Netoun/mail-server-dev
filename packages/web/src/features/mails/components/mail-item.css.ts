@@ -82,11 +82,6 @@ export const mailSender = style({
   borderRadius: "var(--radius)",
 });
 
-export const mailTo = style({
-  fontSize: "0.8rem",
-  color: vars.color.mutedForeground,
-});
-
 export const mailDate = style({
   marginLeft: "auto",
   fontSize: "0.8rem",

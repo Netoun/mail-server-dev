@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect } from "preact/hooks";
+import type { Theme } from "../../lib/theme-store";
 import { themeDropdown, themeDropdownButton } from "./theme-dropdown.css";
 
-export function CheckIcon() {
+function CheckIcon() {
   return (
     <svg
       width="16"
@@ -23,9 +24,9 @@ export function ThemeDropdown({
   setTheme,
   resolvedTheme,
 }: {
-  theme: string;
-  setTheme: (t: string) => void;
-  resolvedTheme: string;
+  theme: Theme;
+  setTheme: (theme: Theme) => void;
+  resolvedTheme: "light" | "dark";
 }) {
   const [open, setOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
