@@ -9,6 +9,8 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - `LOG_LEVEL` (`silent`, `normal`, `verbose`; default `normal`, the previous output) and `LOG_MAIL_CONTENTS` (logs the JSON of each received mail), as MailDev's `--silent`, `--verbose` and `--log-mail-contents`.
+- Settings menu in the header: "Browser notifications" (permission asked only when ticked, click on a notification opens the mail) and "Open new mail" (navigates to each new mail), both kept in localStorage. The notification permission is no longer requested on load.
+- Width selector (100 %, 1440 to 320 px) on the HTML view, and `device-width` media queries rewritten to `width`.
 - Inline images: the HTML of a mail has its `cid:` references rewritten to `/api/attachments/...`, and every attachment exposes its `content_id` (stored in a new column, added to existing databases on startup).
 - `GET /api/config` (version, SMTP and API ports, active options); the home page now shows the real SMTP port, the version and SMTP client settings to copy.
 - "Mark all as read" button in the inbox and `PATCH /api/mails/read-all`, which marks every mail read and returns how many were unread.

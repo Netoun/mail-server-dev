@@ -1,6 +1,7 @@
 import { headerStyles } from "./header.css";
 import { useThemeStore } from "../../lib/theme-store";
 import { ThemeDropdown } from "./theme-dropdown";
+import { SettingsMenu } from "./settings-menu";
 import { useSidebarStore } from "../../lib/sidebar-store";
 import { sidebarBurger } from "./sidebar.css";
 
@@ -28,6 +29,7 @@ export function Header() {
       </button>
       <div style={{ fontWeight: 500, fontSize: "1.1rem" }}>mail-server-dev</div>
       <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+        <SettingsMenu />
         <ThemeDropdown theme={theme} setTheme={setTheme} resolvedTheme={resolvedTheme} />
         {/* Space for other icons on the right */}
       </div>
