@@ -1,3 +1,4 @@
+use crate::headers::{Header, parse_headers};
 use crate::models::{Attachment, StoredMail, recipients_from_column};
 use async_stream::stream as async_stream;
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -109,6 +110,16 @@ impl RestServer {
                 }),
             )
             .route(
+                "/api/mails/:id/headers",
+                get({
+                    let this = Arc::clone(&self);
+                    move |Path(id): Path<i64>| {
+                        let this = Arc::clone(&this);
+                        async move { this.get_headers(id).await }
+                    }
+                }),
+            )
+            .route(
                 "/api/events",
                 get({
                     let sender = self.sender.clone();
@@ -203,6 +214,23 @@ impl RestServer {
         tokio::task::spawn_blocking(move || {
             delete_mail_and_attachments(&db_path, &attachments_dir, id)
                 .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)
+        })
+        .await
+        .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?
+    }
+
+    async fn get_headers(
+        self: Arc<Self>,
+        id: i64,
+    ) -> Result<Json<Vec<Header>>, axum::http::StatusCode> {
+        let db_path = self.db_path.clone();
+        tokio::task::spawn_blocking(move || {
+            let conn = crate::db::open_db(&db_path)
+                .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?;
+            let raw: Vec<u8> = conn
+                .query_row("SELECT raw FROM mails WHERE id = ?", [id], |row| row.get(0))
+                .map_err(|_| axum::http::StatusCode::NOT_FOUND)?;
+            Ok(Json(parse_headers(&raw)))
         })
         .await
         .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?

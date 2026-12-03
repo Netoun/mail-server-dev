@@ -8,6 +8,11 @@ export type Attachment = {
   file_url: string;
 };
 
+export type MailHeader = {
+  key: string;
+  value: string;
+};
+
 export type Recipient = {
   address: string;
   name: string;
