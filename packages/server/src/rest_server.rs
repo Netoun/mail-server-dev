@@ -3,13 +3,14 @@ use crate::log::Logger;
 use crate::models::{
     Attachment, MailEvent, StoredMail, recipients_from_column, rewrite_cid_references,
 };
+use crate::relay::{OutgoingConfig, RelayError};
 use async_stream::stream as async_stream;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::{
     Json, Router,
     extract::{Path, Request},
     response::{Html, IntoResponse},
-    routing::{delete, get, patch},
+    routing::{delete, get, patch, post},
 };
 use futures_util::stream::Stream;
 use std::path::{Path as FsPath, PathBuf};
@@ -25,6 +26,7 @@ pub struct RestServer {
     sender: broadcast::Sender<MailEvent>,
     attachments_dir: PathBuf,
     eml_dir: PathBuf,
+    outgoing: Option<OutgoingConfig>,
 }
 
 impl RestServer {
@@ -34,6 +36,7 @@ impl RestServer {
             sender,
             attachments_dir: PathBuf::from("./attachments"),
             eml_dir: PathBuf::from("./eml"),
+            outgoing: OutgoingConfig::from_env(),
         }
     }
 
@@ -55,7 +58,14 @@ impl RestServer {
             sender,
             attachments_dir,
             eml_dir: PathBuf::from("./eml"),
+            outgoing: None,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_outgoing(mut self, outgoing: OutgoingConfig) -> Self {
+        self.outgoing = Some(outgoing);
+        self
     }
 
     pub async fn run(
@@ -86,7 +96,13 @@ impl RestServer {
 
         Router::new()
             .route("/healthz", get(healthz))
-            .route("/api/config", get(config))
+            .route(
+                "/api/config",
+                get({
+                    let relay = self.outgoing.is_some();
+                    move || config(relay)
+                }),
+            )
             .route(
                 "/reloadMailsFromDirectory",
                 get({
@@ -174,6 +190,26 @@ impl RestServer {
                     move |Path(id): Path<i64>| {
                         let this = Arc::clone(&this);
                         async move { this.get_source(id, true).await }
+                    }
+                }),
+            )
+            .route(
+                "/api/mails/:id/relay",
+                post({
+                    let this = Arc::clone(&self);
+                    move |Path(id): Path<i64>| {
+                        let this = Arc::clone(&this);
+                        async move { this.relay_mail(id, None).await }
+                    }
+                }),
+            )
+            .route(
+                "/api/mails/:id/relay/:relay_to",
+                post({
+                    let this = Arc::clone(&self);
+                    move |Path((id, to)): Path<(i64, String)>| {
+                        let this = Arc::clone(&this);
+                        async move { this.relay_mail(id, Some(to)).await }
                     }
                 }),
             )
@@ -374,6 +410,66 @@ impl RestServer {
         ))
     }
 
+    /// Send the raw message through the outgoing SMTP server: to `relay_to` when given, else to
+    /// the original recipients (to, cc and bcc).
+    async fn relay_mail(
+        self: Arc<Self>,
+        id: i64,
+        relay_to: Option<String>,
+    ) -> Result<(), (axum::http::StatusCode, String)> {
+        use axum::http::StatusCode;
+        let Some(outgoing) = self.outgoing.clone() else {
+            return Err((
+                StatusCode::CONFLICT,
+                "Relay is not configured: set OUTGOING_HOST".to_string(),
+            ));
+        };
+        let db_path = self.db_path.clone();
+        let (from, raw, to_list, cc_list, bcc_list, to_address) =
+            tokio::task::spawn_blocking(move || {
+                let conn = crate::db::open_db(&db_path)?;
+                conn.query_row(
+                    "SELECT from_address, raw, to_list, cc_list, bcc_list, to_address FROM mails WHERE id = ?",
+                    [id],
+                    |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, Vec<u8>>(1)?,
+                            row.get::<_, Option<String>>(2)?,
+                            row.get::<_, Option<String>>(3)?,
+                            row.get::<_, Option<String>>(4)?,
+                            row.get::<_, String>(5)?,
+                        ))
+                    },
+                )
+            })
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+            .map_err(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => {
+                    (StatusCode::NOT_FOUND, "Mail not found".to_string())
+                }
+                e => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+            })?;
+
+        let recipients = match relay_to {
+            Some(to) => vec![to],
+            None => {
+                let mut all = recipients_from_column(to_list, Some((&to_address, "")));
+                all.extend(recipients_from_column(cc_list, None));
+                all.extend(recipients_from_column(bcc_list, None));
+                all.into_iter().map(|r| r.address).collect()
+            }
+        };
+        outgoing
+            .relay(&from, &recipients, &raw)
+            .await
+            .map_err(|e| match e {
+                RelayError::Invalid(msg) => (StatusCode::BAD_REQUEST, msg),
+                RelayError::Send(msg) => (StatusCode::BAD_GATEWAY, msg),
+            })
+    }
+
     async fn get_mail(
         self: Arc<Self>,
         id: i64,
@@ -534,13 +630,13 @@ async fn healthz() -> impl IntoResponse {
 }
 
 /// Runtime settings the web UI shows on its home page: version, real ports and active options.
-async fn config() -> impl IntoResponse {
+async fn config(relay: bool) -> impl IntoResponse {
     let var =
         |name: &str, default: &str| std::env::var(name).unwrap_or_else(|_| default.to_string());
     Json(serde_json::json!({
         "version": env!("CARGO_PKG_VERSION"),
         "smtpPort": var("SMTP_PORT", "1025"),
         "apiPort": var("API_PORT", "1080"),
-        "options": { "staticDir": var("STATIC_DIR", "/app/public") },
+        "options": { "staticDir": var("STATIC_DIR", "/app/public"), "relay": relay },
     }))
 }

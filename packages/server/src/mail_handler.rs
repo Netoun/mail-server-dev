@@ -1,7 +1,7 @@
 use crate::log::Logger;
 use crate::models::{Attachment, MailEvent, Recipient, StoredMail, rewrite_cid_references};
 use mail_parser::{Message, MessageParser, MimeHeaders};
-use mailin_embedded::{
+use mailin::{
     Handler, Response,
     response::{INTERNAL_ERROR, OK, TRANSACTION_FAILED},
 };
@@ -346,11 +346,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         std::thread::spawn({
             let db_path = db_path.clone();
-            move || {
-                let mut server = mailin_embedded::Server::new(MailinHandler::new(db_path, sender));
-                server.with_name("example.com").with_tcp_listener(listener);
-                let _ = server.serve();
-            }
+            move || crate::smtp_server::serve(listener, MailinHandler::new(db_path, sender), None)
         });
 
         // Non-ASCII bytes, odd spacing and a line starting with a dot (dot-stuffed on the wire)

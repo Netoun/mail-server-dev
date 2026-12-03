@@ -11,7 +11,7 @@ stores mail in SQLite and serves a REST + SSE API and the built web UI on 1080. 
 
 | Layer           | Choice                                                                                              |
 | --------------- | --------------------------------------------------------------------------------------------------- |
-| Server          | Rust (edition 2024), axum, mailin-embedded, mail-parser, rusqlite                                   |
+| Server          | Rust (edition 2024), axum, mailin, mail-parser, rusqlite                                            |
 | Web UI          | Preact, Vite+, vanilla-extract (`*.css.ts` next to each component), TanStack Query, zustand         |
 | Examples        | React Email templates sent with nodemailer (`packages/examples`)                                    |
 | Package manager | Bun workspaces; Cargo workspace with one member (`packages/server`)                                 |
