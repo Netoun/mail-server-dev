@@ -8,13 +8,13 @@ repository = "https://github.com/Netoun/mail-server-dev"
 publish = false
 
 [dependencies]
-axum = "0.7"
+axum = "0.8"
 tokio = { version = "1.37", features = ["full"] }
 tower = { version = "0.5", features = ["util"] }
-rusqlite = { version = "0.31", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-tower-http = { version = "0.5", features = ["fs"] }
+tower-http = { version = "0.7", features = ["fs"] }
 mailin = "0.6.5"
 base64 = "0.23"
 mail-parser = "0.11"
