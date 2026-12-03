@@ -18,3 +18,12 @@ export const deleteAllButton = style({
     },
   },
 });
+
+export const markAllReadButton = style([
+  deleteAllButton,
+  {
+    selectors: {
+      "&:hover": { color: vars.color.foreground },
+    },
+  },
+]);
