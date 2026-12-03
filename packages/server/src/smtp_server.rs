@@ -24,9 +24,9 @@ impl SmtpServer {
             let bind_addr = format!("0.0.0.0:{}", smtp_port);
             let listener = TcpListener::bind(&bind_addr).unwrap();
             server.with_name("example.com").with_tcp_listener(listener);
-            println!("SMTP server listening on {}", bind_addr);
+            crate::log::Logger::global().info(format!("SMTP server listening on {bind_addr}"));
             if let Err(e) = server.serve() {
-                eprintln!("Error: {}", e);
+                crate::log::Logger::global().error(format!("Error: {e}"));
             }
         })
         .await
