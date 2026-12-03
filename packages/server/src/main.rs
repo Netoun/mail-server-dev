@@ -1,4 +1,5 @@
 mod db;
+mod headers;
 mod mail_handler;
 mod models;
 mod rest_server;
@@ -405,5 +406,74 @@ mod tests {
         assert_eq!(mails.len(), 2);
         assert_eq!(mails[0].1, "Subject 2");
         assert_eq!(mails[1].1, "Subject 1");
+    }
+
+    async fn get_headers(
+        db_path: &str,
+        mail_id: i64,
+    ) -> (axum::http::StatusCode, serde_json::Value) {
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(RestServer::new(db_path.to_string(), sender));
+        let response = server
+            .router()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri(format!("/api/mails/{mail_id}/headers"))
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or_default())
+    }
+
+    #[tokio::test]
+    async fn test_headers_api_returns_every_header_of_the_raw_message() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        let raw: &[u8] = b"Received: from a.example.com\r\nReceived: from b.example.com\r\nSubject: A very long\r\n subject\r\n\tfolded twice\r\nX-Custom:  value \r\n\r\nSubject: not a header\r\n";
+        conn.execute(
+            "INSERT INTO mails (from_address, from_name, to_address, to_name, subject, html, text, date, is_read, raw) VALUES ('a','a','b','b','s','','','2024-01-01T00:00:00Z',0,?)",
+            [raw],
+        )
+        .unwrap();
+        let id = conn.last_insert_rowid();
+        drop(conn);
+
+        let (status, body) = get_headers(&db_path, id).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(
+            body,
+            serde_json::json!([
+                {"key": "Received", "value": "from a.example.com"},
+                {"key": "Received", "value": "from b.example.com"},
+                {"key": "Subject", "value": "A very long subject folded twice"},
+                {"key": "X-Custom", "value": "value"},
+            ])
+        );
+    }
+
+    #[tokio::test]
+    async fn test_headers_api_returns_an_empty_list_for_a_mail_without_raw() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "INSERT INTO mails (from_address, from_name, to_address, to_name, subject, html, text, date, is_read) VALUES ('a','a','b','b','s','','','2024-01-01T00:00:00Z',0)",
+            [],
+        )
+        .unwrap();
+        let id = conn.last_insert_rowid();
+        drop(conn);
+
+        let (status, body) = get_headers(&db_path, id).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(body, serde_json::json!([]));
+
+        let (status, _) = get_headers(&db_path, id + 100).await;
+        assert_eq!(status, axum::http::StatusCode::NOT_FOUND);
     }
 }

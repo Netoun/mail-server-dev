@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Mail } from "../../../types/mail.type";
+import { Mail, MailHeader } from "../../../types/mail.type";
 import {
   mailDetailsContainer,
   mailHeader,
@@ -18,6 +18,8 @@ import dayjs from "dayjs";
 import { useLocation } from "preact-iso";
 import { Attachments } from "../components/attachments";
 import { MailBody } from "../components/mail-body";
+import { MailHeaders } from "../components/mail-headers";
+import { useState } from "preact/hooks";
 
 type MailDetailsProps = {
   id: string;
@@ -26,9 +28,16 @@ type MailDetailsProps = {
 export const MailDetails = ({ id }: MailDetailsProps) => {
   const queryClient = useQueryClient();
   const location = useLocation();
+  const [tab, setTab] = useState<"mail" | "headers">("mail");
   const { data, isLoading, error } = useQuery<Mail>({
     queryKey: ["mail", id],
     queryFn: () => fetch(`/api/mails/${id}`).then((res) => res.json()),
+  });
+
+  const headers = useQuery<MailHeader[]>({
+    queryKey: ["mail", id, "headers"],
+    queryFn: () => fetch(`/api/mails/${id}/headers`).then((res) => res.json()),
+    enabled: tab === "headers",
   });
 
   const deleteMail = useMutation({
@@ -125,8 +134,32 @@ export const MailDetails = ({ id }: MailDetailsProps) => {
           <span>{dayjs(data.date).format("DD/MM/YYYY HH:mm")}</span>
         </div>
       </div>
+      <div role="tablist" aria-label="Mail sections" style={{ display: "flex", gap: 6 }}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "mail"}
+          onClick={() => setTab("mail")}
+        >
+          Mail
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "headers"}
+          onClick={() => setTab("headers")}
+        >
+          Headers
+        </button>
+      </div>
       <div class={mailBodyContainer}>
-        <MailBody html={data.html} text={data.text} />
+        {tab === "mail" ? (
+          <MailBody html={data.html} text={data.text} />
+        ) : headers.data ? (
+          <MailHeaders headers={headers.data} />
+        ) : (
+          <p>Loading…</p>
+        )}
       </div>
       <Attachments attachments={data.attachments} />
       <div class={mailFooter}>
