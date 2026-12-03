@@ -868,4 +868,45 @@ mod tests {
         let (status, _) = get_headers(&db_path, id + 100).await;
         assert_eq!(status, axum::http::StatusCode::NOT_FOUND);
     }
+
+    #[tokio::test]
+    async fn test_html_cid_references_point_to_the_attachments() {
+        let (temp_dir, db_path) = setup_test_db();
+        std::fs::create_dir_all("./attachments").unwrap();
+        let (sender, _) = broadcast::channel(4);
+        let mut handler = mail_handler::MailinHandler::new(db_path.clone(), sender.clone());
+        let raw = "From: a@example.com\r\nTo: b@example.com\r\nSubject: cid\r\n\
+MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=\"b\"\r\n\r\n\
+--b\r\nContent-Type: text/html\r\n\r\n<img src=\"cid:logo@acme\"><img src=\"cid:unknown\">\r\n\
+--b\r\nContent-Type: image/png; name=\"logo.png\"\r\nContent-Disposition: inline; filename=\"logo.png\"\r\n\
+Content-ID: <logo@acme>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n--b--\r\n";
+        handler.data_start("example.com", "a@example.com", false, &[]);
+        handler.data(raw.as_bytes()).unwrap();
+        assert_eq!(handler.data_end().code, 250);
+
+        let server = Arc::new(RestServer::with_attachments_dir(
+            db_path,
+            sender,
+            temp_dir.path().join("attachments"),
+        ));
+        let response = server
+            .router()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/mails/1")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let mail: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let file_url = mail["attachments"][0]["file_url"].as_str().unwrap();
+        assert_eq!(mail["attachments"][0]["content_id"], "logo@acme");
+        let html = mail["html"].as_str().unwrap();
+        assert!(html.contains(&format!("src=\"/api{file_url}\"")), "{html}");
+        assert!(html.contains("cid:unknown"), "{html}");
+    }
 }
