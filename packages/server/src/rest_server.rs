@@ -1,5 +1,5 @@
 use crate::headers::{Header, parse_headers};
-use crate::models::{Attachment, StoredMail, recipients_from_column};
+use crate::models::{Attachment, MailEvent, StoredMail, recipients_from_column};
 use async_stream::stream as async_stream;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::{
@@ -19,12 +19,12 @@ use tower_http::services::ServeDir;
 
 pub struct RestServer {
     db_path: String,
-    sender: broadcast::Sender<StoredMail>,
+    sender: broadcast::Sender<MailEvent>,
     attachments_dir: PathBuf,
 }
 
 impl RestServer {
-    pub fn new(db_path: String, sender: broadcast::Sender<StoredMail>) -> Self {
+    pub fn new(db_path: String, sender: broadcast::Sender<MailEvent>) -> Self {
         Self {
             db_path,
             sender,
@@ -35,7 +35,7 @@ impl RestServer {
     #[cfg(test)]
     pub(crate) fn with_attachments_dir(
         db_path: String,
-        sender: broadcast::Sender<StoredMail>,
+        sender: broadcast::Sender<MailEvent>,
         attachments_dir: PathBuf,
     ) -> Self {
         Self {
@@ -237,7 +237,9 @@ impl RestServer {
                 .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)
         })
         .await
-        .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?
+        .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)??;
+        let _ = self.sender.send(MailEvent::Delete(Some(id)));
+        Ok(())
     }
 
     async fn get_headers(
@@ -265,7 +267,9 @@ impl RestServer {
                 .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)
         })
         .await
-        .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?
+        .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)??;
+        let _ = self.sender.send(MailEvent::Delete(None));
+        Ok(())
     }
 
     /// The raw RFC 822 message: inline text for the source view, an `<id>.eml` file for download.
@@ -432,13 +436,13 @@ async fn spa_fallback() -> Html<String> {
 }
 
 async fn sse_events(
-    sender: broadcast::Sender<StoredMail>,
+    sender: broadcast::Sender<MailEvent>,
 ) -> Sse<impl Stream<Item = Result<Event, axum::Error>>> {
     let mut rx = sender.subscribe();
     let stream = async_stream! {
-        while let Ok(mail) = rx.recv().await {
-            let json = serde_json::to_string(&mail).unwrap();
-            yield Ok(Event::default().data(json));
+        while let Ok(event) = rx.recv().await {
+            let (name, json) = event.to_sse();
+            yield Ok(Event::default().event(name).data(json));
         }
     };
     Sse::new(stream).keep_alive(KeepAlive::default())

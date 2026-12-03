@@ -52,3 +52,22 @@ pub struct StoredMail {
     pub is_read: bool,
     pub attachments: Vec<Attachment>,
 }
+
+/// What the SSE stream pushes to every open tab.
+#[derive(Debug, Clone)]
+pub enum MailEvent {
+    New(Box<StoredMail>),
+    /// A deleted mail, or every mail when `None`.
+    Delete(Option<i64>),
+}
+
+impl MailEvent {
+    /// SSE event name and JSON payload.
+    pub fn to_sse(&self) -> (&'static str, String) {
+        match self {
+            MailEvent::New(mail) => ("mail", serde_json::to_string(mail).unwrap()),
+            MailEvent::Delete(Some(id)) => ("delete", serde_json::json!({ "id": id }).to_string()),
+            MailEvent::Delete(None) => ("delete", serde_json::json!({ "id": "all" }).to_string()),
+        }
+    }
+}

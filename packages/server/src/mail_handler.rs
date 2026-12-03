@@ -1,4 +1,4 @@
-use crate::models::{Attachment, Recipient, StoredMail};
+use crate::models::{Attachment, MailEvent, Recipient, StoredMail};
 use mail_parser::{Message, MessageParser, MimeHeaders};
 use mailin_embedded::{
     Handler, Response,
@@ -11,11 +11,11 @@ pub struct MailinHandler {
     buffer: Vec<u8>,
     envelope_to: Vec<String>,
     db_path: String,
-    sender: broadcast::Sender<StoredMail>,
+    sender: broadcast::Sender<MailEvent>,
 }
 
 impl MailinHandler {
-    pub fn new(db_path: String, sender: broadcast::Sender<StoredMail>) -> Self {
+    pub fn new(db_path: String, sender: broadcast::Sender<MailEvent>) -> Self {
         Self {
             buffer: Vec::new(),
             envelope_to: Vec::new(),
@@ -155,7 +155,7 @@ impl MailinHandler {
             attachments: stored_attachments,
         };
         // Notify via SSE
-        let _ = self.sender.send(sse_mail);
+        let _ = self.sender.send(MailEvent::New(Box::new(sse_mail)));
         Ok(())
     }
 }

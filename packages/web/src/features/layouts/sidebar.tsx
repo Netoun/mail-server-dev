@@ -46,8 +46,9 @@ export function Sidebar() {
 
   useEffect(() => {
     const es = new EventSource("/api/events");
-    es.onmessage = (event) => {
-      queryClient.invalidateQueries({ queryKey: ["mails"] });
+    const refresh = () => queryClient.invalidateQueries({ queryKey: ["mails"] });
+    es.addEventListener("mail", (event) => {
+      refresh();
       try {
         const mail = JSON.parse(event.data);
         if (mail && mail.is_read === false) {
@@ -60,7 +61,11 @@ export function Sidebar() {
           }
         }
       } catch {}
-    };
+    });
+    es.addEventListener("delete", () => {
+      refresh();
+      queryClient.invalidateQueries({ queryKey: ["mail"] });
+    });
     return () => es.close();
   }, [queryClient]);
 
