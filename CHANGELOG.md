@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- SMTP AUTH (PLAIN and LOGIN, without TLS): `INCOMING_USER` and `INCOMING_PASS` require it with these credentials, as MailDev's `--incoming-user` and `--incoming-pass`. Without them, AUTH is offered and accepts any credentials, and mail without AUTH is still accepted. The SMTP server now runs on `mailin` directly instead of `mailin-embedded`.
 - Relay: `OUTGOING_HOST`, `OUTGOING_PORT`, `OUTGOING_USER`, `OUTGOING_PASS`, `OUTGOING_SECURE` configure an outgoing SMTP server; `POST /api/mails/:id/relay[/:relay_to]` sends the raw message to the original recipients or to `relay_to`, and the mail view gets "Relay" (with confirmation) and "Relay to..." buttons. Without `OUTGOING_HOST` relaying is disabled (409, buttons disabled, `options.relay` false in `/api/config`).
 - `LOG_LEVEL` (`silent`, `normal`, `verbose`; default `normal`, the previous output) and `LOG_MAIL_CONTENTS` (logs the JSON of each received mail), as MailDev's `--silent`, `--verbose` and `--log-mail-contents`.
 - Settings menu in the header: "Browser notifications" (permission asked only when ticked, click on a notification opens the mail) and "Open new mail" (navigates to each new mail), both kept in localStorage. The notification permission is no longer requested on load.
