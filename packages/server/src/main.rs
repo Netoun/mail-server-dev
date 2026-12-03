@@ -600,6 +600,54 @@ mod tests {
         assert_eq!(mails[1].1, "Subject 1");
     }
 
+    #[tokio::test]
+    async fn test_deleting_mails_broadcasts_delete_events() {
+        let (temp_dir, db_path) = setup_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute("INSERT INTO mails (subject, is_read) VALUES ('a', 0)", [])
+            .unwrap();
+        let mail_id = conn.last_insert_rowid();
+        drop(conn);
+
+        let (sender, mut rx) = broadcast::channel(4);
+        let server = Arc::new(RestServer::with_attachments_dir(
+            db_path,
+            sender,
+            temp_dir.path().join("attachments"),
+        ));
+        for (uri, expected) in [
+            (
+                format!("/api/mails/{mail_id}"),
+                ("delete", serde_json::json!({ "id": mail_id })),
+            ),
+            (
+                "/api/mails".to_string(),
+                ("delete", serde_json::json!({ "id": "all" })),
+            ),
+        ] {
+            let response = Arc::clone(&server)
+                .router()
+                .oneshot(
+                    axum::http::Request::builder()
+                        .method(axum::http::Method::DELETE)
+                        .uri(uri)
+                        .body(axum::body::Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), axum::http::StatusCode::OK);
+            let (name, json) = rx.try_recv().unwrap().to_sse();
+            assert_eq!(
+                (
+                    name,
+                    serde_json::from_str::<serde_json::Value>(&json).unwrap()
+                ),
+                expected
+            );
+        }
+    }
+
     async fn get_headers(
         db_path: &str,
         mail_id: i64,
