@@ -20,6 +20,8 @@ import { useLocation } from "preact-iso";
 import { Attachments } from "../components/attachments";
 import { MailBody, MailSource } from "../components/mail-body";
 import { MailHeaders } from "../components/mail-headers";
+import { RelayMenu } from "../components/relay-menu";
+import type { ServerConfig } from "../../home/pages/home-page";
 import { useState } from "preact/hooks";
 
 type MailDetailsProps = {
@@ -33,6 +35,11 @@ export const MailDetails = ({ id }: MailDetailsProps) => {
   const { data, isLoading, error } = useQuery<Mail>({
     queryKey: ["mail", id],
     queryFn: () => fetch(`/api/mails/${id}`).then((res) => res.json()),
+  });
+
+  const config = useQuery<ServerConfig>({
+    queryKey: ["config"],
+    queryFn: () => fetch("/api/config").then((res) => res.json()),
   });
 
   const { data: source } = useQuery<MailSource>({
@@ -102,7 +109,8 @@ export const MailDetails = ({ id }: MailDetailsProps) => {
             </span>
           )}
         </div>
-        <div>
+        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <RelayMenu mailId={id} enabled={config.data?.options.relay ?? false} />
           <button class={mailDeleteButton} onClick={() => deleteMail.mutate()}>
             <svg
               width="16"

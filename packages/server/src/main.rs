@@ -3,6 +3,7 @@ mod headers;
 mod log;
 mod mail_handler;
 mod models;
+mod relay;
 mod rest_server;
 mod smtp_server;
 
@@ -909,5 +910,163 @@ Content-ID: <logo@acme>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=
         let html = mail["html"].as_str().unwrap();
         assert!(html.contains(&format!("src=\"/api{file_url}\"")), "{html}");
         assert!(html.contains("cid:unknown"), "{html}");
+    }
+
+    /// Fake SMTP server for one message: returns its port and a handle yielding the
+    /// `MAIL FROM`/`RCPT TO` lines and the DATA payload.
+    async fn fake_smtp() -> (u16, tokio::task::JoinHandle<(Vec<String>, String)>) {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let (read, mut write) = stream.into_split();
+            let mut read = BufReader::new(read);
+            write.write_all(b"220 fake ESMTP\r\n").await.unwrap();
+            let (mut envelope, mut data, mut in_data) = (Vec::new(), String::new(), false);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                if read.read_line(&mut line).await.unwrap() == 0 {
+                    break;
+                }
+                if in_data {
+                    if line == ".\r\n" {
+                        in_data = false;
+                        write.write_all(b"250 queued\r\n").await.unwrap();
+                    } else {
+                        data.push_str(&line);
+                    }
+                    continue;
+                }
+                let upper = line.to_uppercase();
+                if upper.starts_with("EHLO") {
+                    write.write_all(b"250 fake\r\n").await.unwrap();
+                } else if upper.starts_with("DATA") {
+                    in_data = true;
+                    write.write_all(b"354 go\r\n").await.unwrap();
+                } else if upper.starts_with("QUIT") {
+                    write.write_all(b"221 bye\r\n").await.unwrap();
+                    break;
+                } else {
+                    if upper.starts_with("MAIL FROM") || upper.starts_with("RCPT TO") {
+                        envelope.push(line.trim().to_string());
+                    }
+                    write.write_all(b"250 ok\r\n").await.unwrap();
+                }
+            }
+            (envelope, data)
+        });
+        (port, handle)
+    }
+
+    async fn post_relay(server: Arc<RestServer>, uri: String) -> axum::http::StatusCode {
+        server
+            .router()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("POST")
+                    .uri(uri)
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+            .status()
+    }
+
+    fn relay_fixture() -> (TempDir, String, i64) {
+        let (temp_dir, db_path) = setup_test_db();
+        let raw: &[u8] = b"From: a@example.com\r\nTo: b@example.com\r\nSubject: Hi\r\n\r\nBody\r\n";
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "INSERT INTO mails (from_address, from_name, to_address, to_name, subject, html, text, date, is_read, raw, to_list, cc_list)
+             VALUES ('a@example.com', 'A', 'b@example.com', 'B', 'Hi', '', 'Body', '2024-01-01T00:00:00Z', 0, ?,
+             '[{\"address\":\"b@example.com\",\"name\":\"B\"}]', '[{\"address\":\"c@example.com\",\"name\":\"C\"}]')",
+            [raw],
+        )
+        .unwrap();
+        let id = conn.last_insert_rowid();
+        (temp_dir, db_path, id)
+    }
+
+    fn outgoing(port: u16) -> crate::relay::OutgoingConfig {
+        crate::relay::OutgoingConfig {
+            host: "127.0.0.1".to_string(),
+            port,
+            user: None,
+            pass: None,
+            secure: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn test_relay_sends_raw_message_to_original_recipients() {
+        let (temp_dir, db_path, id) = relay_fixture();
+        let (port, smtp) = fake_smtp().await;
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(
+            RestServer::with_attachments_dir(db_path, sender, temp_dir.path().join("a"))
+                .with_outgoing(outgoing(port)),
+        );
+        let status = post_relay(server, format!("/api/mails/{id}/relay")).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let (envelope, data) = smtp.await.unwrap();
+        assert_eq!(envelope[0], "MAIL FROM:<a@example.com>");
+        assert_eq!(
+            envelope[1..],
+            ["RCPT TO:<b@example.com>", "RCPT TO:<c@example.com>"]
+        );
+        assert!(data.contains("Subject: Hi\r\n"), "{data}");
+        assert!(data.ends_with("Body\r\n"), "{data}");
+    }
+
+    #[tokio::test]
+    async fn test_relay_to_sends_only_to_the_given_address() {
+        let (temp_dir, db_path, id) = relay_fixture();
+        let (port, smtp) = fake_smtp().await;
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(
+            RestServer::with_attachments_dir(db_path, sender, temp_dir.path().join("a"))
+                .with_outgoing(outgoing(port)),
+        );
+        let status = post_relay(server, format!("/api/mails/{id}/relay/z@example.com")).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let (envelope, _) = smtp.await.unwrap();
+        assert_eq!(
+            envelope,
+            ["MAIL FROM:<a@example.com>", "RCPT TO:<z@example.com>"]
+        );
+    }
+
+    #[tokio::test]
+    async fn test_relay_errors_when_not_configured_unknown_or_unreachable() {
+        let (temp_dir, db_path, id) = relay_fixture();
+        let new_server = |outgoing: Option<crate::relay::OutgoingConfig>| {
+            let (sender, _) = broadcast::channel(4);
+            let server = RestServer::with_attachments_dir(
+                db_path.clone(),
+                sender,
+                temp_dir.path().join("a"),
+            );
+            Arc::new(match outgoing {
+                Some(o) => server.with_outgoing(o),
+                None => server,
+            })
+        };
+        let status = post_relay(new_server(None), format!("/api/mails/{id}/relay")).await;
+        assert_eq!(status, axum::http::StatusCode::CONFLICT);
+
+        let configured = new_server(Some(outgoing(1)));
+        let status = post_relay(Arc::clone(&configured), "/api/mails/9999/relay".to_string()).await;
+        assert_eq!(status, axum::http::StatusCode::NOT_FOUND);
+        let status = post_relay(
+            Arc::clone(&configured),
+            format!("/api/mails/{id}/relay/nope"),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::BAD_REQUEST);
+        let status = post_relay(configured, format!("/api/mails/{id}/relay")).await;
+        assert_eq!(status, axum::http::StatusCode::BAD_GATEWAY);
     }
 }

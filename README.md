@@ -56,15 +56,18 @@ From another container in the same Compose project, the SMTP host is `mail`, por
 
 ## Configuration
 
-| Variable            | Default       | Purpose                                                                     |
-| ------------------- | ------------- | --------------------------------------------------------------------------- |
-| `SMTP_PORT`         | `1025`        | SMTP listening port                                                         |
-| `API_PORT`          | `1080`        | Web inbox and REST API port                                                 |
-| `STATIC_DIR`        | `/app/public` | Directory of the built web UI to serve                                      |
-| `LOG_LEVEL`         | `normal`      | `silent` (no output), `normal`, `verbose` (adds one line per received mail) |
-| `LOG_MAIL_CONTENTS` | `false`       | `true` logs the JSON of each received mail (never when `silent`)            |
-| `INCOMING_USER`     | (none)        | With `INCOMING_PASS`, SMTP clients must AUTH (PLAIN or LOGIN) with these    |
-| `INCOMING_PASS`     | (none)        | Password for `INCOMING_USER`; when either is unset, AUTH is optional        |
+| Variable                         | Default       | Purpose                                                                      |
+| -------------------------------- | ------------- | ---------------------------------------------------------------------------- |
+| `SMTP_PORT`                      | `1025`        | SMTP listening port                                                          |
+| `API_PORT`                       | `1080`        | Web inbox and REST API port                                                  |
+| `STATIC_DIR`                     | `/app/public` | Directory of the built web UI to serve                                       |
+| `LOG_LEVEL`                      | `normal`      | `silent` (no output), `normal`, `verbose` (adds one line per received mail)  |
+| `LOG_MAIL_CONTENTS`              | `false`       | `true` logs the JSON of each received mail (never when `silent`)             |
+| `OUTGOING_HOST`                  | unset         | Outgoing SMTP server for relaying; unset disables the "Relay" buttons        |
+| `OUTGOING_PORT`                  | `25`          | Outgoing port (`465` when `OUTGOING_SECURE` is true)                         |
+| `OUTGOING_USER`, `OUTGOING_PASS` | unset         | Credentials of the outgoing server                                           |
+| `OUTGOING_SECURE`                | `false`       | `true` uses TLS on connect                                                   |
+| `INCOMING_USER`, `INCOMING_PASS` | unset         | SMTP AUTH (PLAIN or LOGIN) required with these; unset, AUTH accepts anything |
 
 Mail is stored in SQLite (`mails.db`) and attachments in `attachments/`, both in the working
 directory (`/app` in the image). They live as long as the container.
