@@ -10,6 +10,10 @@ export function filterMails(mails: MailList, query: string): MailList {
       mail.from_address,
       mail.to_name,
       mail.to_address,
+      ...[...(mail.to ?? []), ...(mail.cc ?? []), ...(mail.bcc ?? [])].flatMap((r) => [
+        r.name,
+        r.address,
+      ]),
       mail.text,
     ].some((field) => field?.toLowerCase().includes(needle)),
   );

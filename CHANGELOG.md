@@ -9,9 +9,14 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - Web: a "Search..." field in the sidebar filters the mail list client-side on subject, sender, recipients and text.
+- "Delete all emails" button in the inbox (second click within 2 s confirms) and
+  `DELETE /api/mails`, which empties mails, attachment rows and attachment files.
 - The raw RFC 822 message of every mail is stored (`raw` column, added to existing databases
   on startup; older mails have it empty).
 - HTML / Text switch in the mail detail; a button is disabled when the mail has no such part.
+- Every To and Cc recipient is stored, and Bcc is derived from the SMTP envelope (`RCPT TO`
+  absent from the headers); the API returns `to`, `cc` and `bcc`, the list shows « first To +N »
+  and the detail shows Cc and Bcc when present. Older mails keep their first To.
 
 - MIT `LICENSE` file, package metadata and community files (contributing guide, code of
   conduct, security policy, issue and pull request templates).

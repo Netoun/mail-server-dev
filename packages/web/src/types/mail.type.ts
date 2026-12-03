@@ -8,12 +8,20 @@ export type Attachment = {
   file_url: string;
 };
 
+export type Recipient = {
+  address: string;
+  name: string;
+};
+
 export type Mail = {
   id: number;
   from_address: string;
   from_name: string;
   to_address: string;
   to_name: string;
+  to: Recipient[];
+  cc: Recipient[];
+  bcc: Recipient[];
   subject: string;
   html: string;
   text: string;
