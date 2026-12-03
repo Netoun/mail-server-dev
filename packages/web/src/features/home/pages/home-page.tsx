@@ -5,7 +5,7 @@ export type ServerConfig = {
   version: string;
   smtpPort: string;
   apiPort: string;
-  options: { staticDir: string };
+  options: { staticDir: string; relay: boolean };
 };
 
 export function Home() {
