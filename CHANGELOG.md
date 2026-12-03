@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Width selector (100 %, 1440 to 320 px) on the HTML view, and `device-width` media queries rewritten to `width`.
 - SSE events are now typed: `mail` for a new mail, `delete` (`{"id": N}` or `{"id": "all"}`) for a deletion, so every open tab drops deleted mails without a reload.
 - Web: a "Search..." field in the sidebar filters the mail list client-side on subject, sender, recipients and text.
 - "Delete all emails" button in the inbox (second click within 2 s confirms) and

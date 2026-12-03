@@ -9,6 +9,7 @@ export const mailFrame = style({
   // Mail HTML is written for a white page, whatever the inbox theme.
   backgroundColor: "#ffffff",
   colorScheme: "light",
+  maxWidth: "100%",
 });
 
 export const mailText = style({
@@ -44,3 +45,10 @@ export const viewButton = style({
     },
   },
 });
+
+export const widthSelect = style([
+  viewButton,
+  {
+    marginLeft: "auto",
+  },
+]);

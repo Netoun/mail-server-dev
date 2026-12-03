@@ -1,6 +1,6 @@
 import { useRef, useState } from "preact/hooks";
 
-import { mailFrame, mailText, viewButton, viewSwitch } from "./mail-body.css";
+import { mailFrame, mailText, viewButton, viewSwitch, widthSelect } from "./mail-body.css";
 
 export type MailSource = { id: number; text: string; size: number };
 
@@ -12,6 +12,12 @@ type MailBodyProps = {
 
 type View = "html" | "text" | "source";
 
+const WIDTHS = ["100%", "1440", "1024", "768", "425", "375", "320"];
+
+// Media queries on device-width ignore the iframe size, so they are rewritten to width.
+export const rewriteDeviceWidth = (html: string) =>
+  html.replace(/\(\s*((?:min-|max-)?)device-width/g, "($1width");
+
 const formatSize = (bytes: number) =>
   bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
 
@@ -20,6 +26,7 @@ const formatSize = (bytes: number) =>
 export const MailBody = ({ html, text, source }: MailBodyProps) => {
   const frame = useRef<HTMLIFrameElement>(null);
   const [chosen, setChosen] = useState<View>("html");
+  const [width, setWidth] = useState("100%");
 
   // The chosen view falls back to the part the mail has: HTML first, then text.
   const view: View =
@@ -75,6 +82,20 @@ export const MailBody = ({ html, text, source }: MailBodyProps) => {
             Download
           </a>
         )}
+        {view === "html" && (
+          <select
+            class={widthSelect}
+            aria-label="Preview width"
+            value={width}
+            onChange={(event) => setWidth(event.currentTarget.value)}
+          >
+            {WIDTHS.map((value) => (
+              <option key={value} value={value}>
+                {value === "100%" ? value : `${value} px`}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
       {view === "source" && source ? (
         <pre class={mailText}>{source.text}</pre>
@@ -82,9 +103,10 @@ export const MailBody = ({ html, text, source }: MailBodyProps) => {
         <iframe
           ref={frame}
           class={mailFrame}
+          style={{ width: width === "100%" ? "100%" : `${width}px` }}
           title="Mail content"
           sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-          srcdoc={`<base target="_blank">${html}`}
+          srcdoc={`<base target="_blank">${rewriteDeviceWidth(html)}`}
           onLoad={fitContent}
         />
       ) : (
