@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Settings menu in the header: "Browser notifications" (permission asked only when ticked, click on a notification opens the mail) and "Open new mail" (navigates to each new mail), both kept in localStorage. The notification permission is no longer requested on load.
 - Width selector (100 %, 1440 to 320 px) on the HTML view, and `device-width` media queries rewritten to `width`.
 - Inline images: the HTML of a mail has its `cid:` references rewritten to `/api/attachments/...`, and every attachment exposes its `content_id` (stored in a new column, added to existing databases on startup).
 - `GET /api/config` (version, SMTP and API ports, active options); the home page now shows the real SMTP port, the version and SMTP client settings to copy.
