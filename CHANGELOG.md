@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- "Mark all as read" button in the inbox and `PATCH /api/mails/read-all`, which marks every mail read and returns how many were unread.
 - Web: a "Search..." field in the sidebar filters the mail list client-side on subject, sender, recipients and text.
 - "Delete all emails" button in the inbox (second click within 2 s confirms) and
   `DELETE /api/mails`, which empties mails, attachment rows and attachment files.

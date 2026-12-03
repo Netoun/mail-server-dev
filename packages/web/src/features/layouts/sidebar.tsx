@@ -14,6 +14,7 @@ import { MailList } from "../../types/mail.type";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { filterMails } from "../../utils/filter-mails";
+import { markAllReadButton } from "./delete-all-button.css";
 import { DeleteAllButton } from "./delete-all-button";
 import { useSidebarStore } from "../../lib/sidebar-store";
 
@@ -26,6 +27,11 @@ export function Sidebar() {
 
   const deleteAll = useMutation({
     mutationFn: () => fetch("/api/mails", { method: "DELETE" }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["mails"] }),
+  });
+
+  const markAllRead = useMutation({
+    mutationFn: () => fetch("/api/mails/read-all", { method: "PATCH" }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["mails"] }),
   });
 
@@ -86,6 +92,11 @@ export function Sidebar() {
             ×
           </button>
         </div>
+        {unreadCount > 0 && (
+          <button type="button" class={markAllReadButton} onClick={() => markAllRead.mutate()}>
+            Mark all as read
+          </button>
+        )}
         {data && data.length > 0 && <DeleteAllButton onConfirm={() => deleteAll.mutate()} />}
         <div class={sidebarSearch}>
           <input
