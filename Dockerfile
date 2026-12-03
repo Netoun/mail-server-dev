@@ -40,4 +40,5 @@ ENV STATIC_DIR=/app/public \
     API_PORT=1080 \
     SMTP_PORT=1025
 EXPOSE 1080 1025
+HEALTHCHECK --interval=10s --timeout=5s --retries=3 CMD ["/app/server", "healthcheck"]
 CMD ["/app/server"]

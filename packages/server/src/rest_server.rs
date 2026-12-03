@@ -68,6 +68,7 @@ impl RestServer {
             }));
 
         Router::new()
+            .route("/healthz", get(healthz))
             .route(
                 "/api/mails",
                 get({
@@ -357,4 +358,12 @@ async fn sse_events(
         }
     };
     Sse::new(stream).keep_alive(KeepAlive::default())
+}
+
+/// Liveness probe, same answer as MailDev: the JSON value `true`.
+async fn healthz() -> impl IntoResponse {
+    (
+        [(axum::http::header::CONTENT_TYPE, "application/json")],
+        "true",
+    )
 }

@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `GET /healthz` (answers `true`, as MailDev does) and `server healthcheck`, which the Docker image
+  now runs as its `HEALTHCHECK` every 10 s.
 - "Delete all emails" button in the inbox (second click within 2 s confirms) and
   `DELETE /api/mails`, which empties mails, attachment rows and attachment files.
 - The raw RFC 822 message of every mail is stored (`raw` column, added to existing databases
