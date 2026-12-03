@@ -16,10 +16,14 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { filterMails } from "../../utils/filter-mails";
 import { markAllReadButton } from "./delete-all-button.css";
 import { DeleteAllButton } from "./delete-all-button";
+import { useLocation } from "preact-iso";
+import { onNewMail } from "../../lib/new-mail";
+import { useSettingsStore } from "../../lib/settings-store";
 import { useSidebarStore } from "../../lib/sidebar-store";
 
 export function Sidebar() {
   const queryClient = useQueryClient();
+  const location = useLocation();
   const { data, isLoading, error } = useQuery<MailList>({
     queryKey: ["mails"],
     queryFn: () => fetch("/api/mails").then((res) => res.json()),
@@ -44,28 +48,13 @@ export function Sidebar() {
   const closeSidebar = useSidebarStore((s) => s.closeSidebar);
 
   useEffect(() => {
-    // Request permission for system notifications
-    if (window.Notification && Notification.permission === "default") {
-      Notification.requestPermission();
-    }
-  }, []);
-
-  useEffect(() => {
     const es = new EventSource("/api/events");
     const refresh = () => queryClient.invalidateQueries({ queryKey: ["mails"] });
     es.addEventListener("mail", (event) => {
       refresh();
       try {
         const mail = JSON.parse(event.data);
-        if (mail && mail.is_read === false) {
-          // System notification
-          if (window.Notification && Notification.permission === "granted") {
-            new Notification("📧 New email", {
-              body: mail.subject || "You have received a new email",
-              icon: "/favicon.svg",
-            });
-          }
-        }
+        if (mail) onNewMail(mail, useSettingsStore.getState(), (path) => location.route(path));
       } catch {}
     });
     es.addEventListener("delete", () => {
@@ -73,7 +62,7 @@ export function Sidebar() {
       queryClient.invalidateQueries({ queryKey: ["mail"] });
     });
     return () => es.close();
-  }, [queryClient]);
+  }, [queryClient, location]);
 
   // Update page title with unread email count
   useEffect(() => {

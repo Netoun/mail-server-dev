@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Settings menu in the header: "Browser notifications" (permission asked only when ticked, click on a notification opens the mail) and "Open new mail" (navigates to each new mail), both kept in localStorage. The notification permission is no longer requested on load.
 - `GET /api/config` (version, SMTP and API ports, active options); the home page now shows the real SMTP port, the version and SMTP client settings to copy.
 - "Mark all as read" button in the inbox and `PATCH /api/mails/read-all`, which marks every mail read and returns how many were unread.
 - `GET /healthz` (answers `true`, as MailDev does) and `server healthcheck`, which the Docker image
