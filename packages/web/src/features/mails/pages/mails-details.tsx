@@ -1,3 +1,4 @@
+import { formatRecipients } from "../../../utils/recipients";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Mail } from "../../../types/mail.type";
 import {
@@ -71,10 +72,6 @@ export const MailDetails = ({ id }: MailDetailsProps) => {
   const fromName = fromMatch ? fromMatch[1].trim() : data.from_address;
   const fromEmail = fromMatch ? fromMatch[2].trim() : data.from_address;
 
-  const toMatch = data.to_address.match(/^(.*)<(.*)>$/);
-  const toName = toMatch ? toMatch[1].trim() : data.to_address;
-  const toEmail = toMatch ? toMatch[2].trim() : data.to_address;
-
   return (
     <div class={mailDetailsContainer}>
       <div class={mailHeader}>
@@ -83,8 +80,18 @@ export const MailDetails = ({ id }: MailDetailsProps) => {
             <strong>From :</strong> {fromName ?? fromEmail}
           </span>
           <span class={mailHeaderReplyTo}>
-            <strong>To :</strong> {toName ?? toEmail}
+            <strong>To :</strong> {formatRecipients(data.to)}
           </span>
+          {data.cc.length > 0 && (
+            <span class={mailHeaderReplyTo}>
+              <strong>Cc :</strong> {formatRecipients(data.cc)}
+            </span>
+          )}
+          {data.bcc.length > 0 && (
+            <span class={mailHeaderReplyTo}>
+              <strong>Bcc :</strong> {formatRecipients(data.bcc)}
+            </span>
+          )}
         </div>
         <div>
           <button class={mailDeleteButton} onClick={() => deleteMail.mutate()}>

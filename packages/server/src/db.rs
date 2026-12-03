@@ -55,5 +55,27 @@ pub fn init_db(db_path: &str) -> Result<Connection, rusqlite::Error> {
         )?;
     }
 
+    // Recipient lists as JSON; mails stored before these columns existed keep NULL and fall
+    // back to their first `to_address`
+    for column in ["to_list", "cc_list", "bcc_list"] {
+        let exists = conn
+            .prepare("SELECT 1 FROM pragma_table_info('mails') WHERE name = ?")?
+            .exists([column])?;
+        if !exists {
+            conn.execute(&format!("ALTER TABLE mails ADD COLUMN {column} TEXT"), [])?;
+        }
+    }
+
+    // Recipient lists as JSON; mails stored before these columns existed keep NULL and fall
+    // back to their first `to_address`
+    for column in ["to_list", "cc_list", "bcc_list"] {
+        let exists = conn
+            .prepare("SELECT 1 FROM pragma_table_info('mails') WHERE name = ?")?
+            .exists([column])?;
+        if !exists {
+            conn.execute(&format!("ALTER TABLE mails ADD COLUMN {column} TEXT"), [])?;
+        }
+    }
+
     Ok(conn)
 }
