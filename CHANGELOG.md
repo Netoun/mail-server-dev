@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `GET /api/config` (version, SMTP and API ports, active options); the home page now shows the real SMTP port, the version and SMTP client settings to copy.
 - `GET /healthz` (answers `true`, as MailDev does) and `server healthcheck`, which the Docker image
   now runs as its `HEALTHCHECK` every 10 s.
 - SSE events are now typed: `mail` for a new mail, `delete` (`{"id": N}` or `{"id": "all"}`) for a deletion, so every open tab drops deleted mails without a reload.
