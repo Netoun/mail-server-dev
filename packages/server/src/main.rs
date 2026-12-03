@@ -1018,7 +1018,8 @@ Content-ID: <logo@acme>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=
         let (sender, _) = broadcast::channel(4);
         let threads: Vec<_> = (0..3)
             .map(|_| {
-                let (db_path, dir, sender) = (db_path.clone(), attachments_dir.clone(), sender.clone());
+                let (db_path, dir, sender) =
+                    (db_path.clone(), attachments_dir.clone(), sender.clone());
                 let eml = data_dir.join("eml");
                 std::thread::spawn(move || {
                     let mut handler = mail_handler::MailinHandler::new(db_path.clone(), sender)
