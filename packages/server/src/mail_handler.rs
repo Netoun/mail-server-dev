@@ -1,4 +1,4 @@
-use crate::models::{Attachment, MailEvent, Recipient, StoredMail};
+use crate::models::{Attachment, MailEvent, Recipient, StoredMail, rewrite_cid_references};
 use mail_parser::{Message, MessageParser, MimeHeaders};
 use mailin_embedded::{
     Handler, Response,
@@ -100,6 +100,7 @@ impl MailinHandler {
                         None
                     })
                     .unwrap_or_else(|| "application/octet-stream".to_string());
+                let content_id = attachment.content_id().map(|id| id.to_string());
                 let content_disposition = Some("attachment".to_string());
                 let size_bytes = data.len() as i64;
 
@@ -113,14 +114,15 @@ impl MailinHandler {
                 }
 
                 conn.execute(
-                    "INSERT INTO attachments (mail_id, filename, content_type, content_disposition, size_bytes, file_url) VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO attachments (mail_id, filename, content_type, content_disposition, size_bytes, file_url, content_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     rusqlite::params![
                         mail_id,
                         filename.clone(),
                         content_type.clone(),
                         content_disposition.clone(),
                         size_bytes,
-                        file_url.clone()
+                        file_url.clone(),
+                        content_id.clone()
                     ],
                 )
                 .map_err(storage_error)?;
@@ -134,6 +136,7 @@ impl MailinHandler {
                     content_disposition,
                     size_bytes,
                     file_url,
+                    content_id,
                 });
             }
         }
@@ -148,7 +151,7 @@ impl MailinHandler {
             cc,
             bcc,
             subject: subject.clone(),
-            html: html.clone(),
+            html: rewrite_cid_references(&html, &stored_attachments),
             text: text.clone(),
             date: date.clone(),
             is_read: false,
