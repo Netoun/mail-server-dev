@@ -86,7 +86,7 @@ async fn shutdown_signal() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mailin_embedded::Handler;
+    use mailin::Handler;
     use rusqlite::Connection;
     use tempfile::TempDir;
     use tower::ServiceExt;

@@ -10,7 +10,8 @@ Docker image.
 
 ## Features
 
-- **SMTP on port 1025** accepts every message, with no authentication or relaying.
+- **SMTP on port 1025** accepts every message, with no relaying. AUTH PLAIN/LOGIN is offered and
+  accepts any credentials, or only yours when `INCOMING_USER` and `INCOMING_PASS` are set.
 - **Web inbox on port 1080** shows each mail's HTML body, sender, recipient and attachments, with
   a plain-text preview in the list.
 - **Live updates**: new mail appears without a reload (server-sent events), with an optional
@@ -26,11 +27,11 @@ docker run --rm -p 127.0.0.1:1080:1080 -p 127.0.0.1:1025:1025 netoun/mail-server
 
 Open <http://localhost:1080> and configure your app's SMTP client:
 
-| Setting  | Value                  |
-| -------- | ---------------------- |
-| Host     | `localhost`            |
-| Port     | `1025`                 |
-| Security | none (no TLS, no auth) |
+| Setting  | Value                                             |
+| -------- | ------------------------------------------------- |
+| Host     | `localhost`                                       |
+| Port     | `1025`                                            |
+| Security | none (no TLS; any username and password, or none) |
 
 Images are on Docker Hub (`netoun/mail-server-dev`), and on GHCR
 (`ghcr.io/netoun/mail-server-dev`) from the next release on, for `linux/amd64` and `linux/arm64`. Tags: `latest` and `X.Y.Z` / `X.Y` / `X` for releases,
@@ -62,6 +63,8 @@ From another container in the same Compose project, the SMTP host is `mail`, por
 | `STATIC_DIR`        | `/app/public` | Directory of the built web UI to serve                                      |
 | `LOG_LEVEL`         | `normal`      | `silent` (no output), `normal`, `verbose` (adds one line per received mail) |
 | `LOG_MAIL_CONTENTS` | `false`       | `true` logs the JSON of each received mail (never when `silent`)            |
+| `INCOMING_USER`     | (none)        | With `INCOMING_PASS`, SMTP clients must AUTH (PLAIN or LOGIN) with these    |
+| `INCOMING_PASS`     | (none)        | Password for `INCOMING_USER`; when either is unset, AUTH is optional        |
 
 Mail is stored in SQLite (`mails.db`) and attachments in `attachments/`, both in the working
 directory (`/app` in the image). They live as long as the container.
@@ -90,7 +93,7 @@ rustfmt, clippy and the Rust tests.
 ### Structure
 
 ```
-packages/server     Rust: SMTP server, SQLite storage, REST API and SSE (axum, mailin-embedded)
+packages/server     Rust: SMTP server, SQLite storage, REST API and SSE (axum, mailin)
 packages/web        Preact + Vite UI (vanilla-extract, TanStack Query, zustand)
 packages/examples   Sample React Email templates and a script that sends them
 ```

@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- SMTP AUTH (PLAIN and LOGIN, without TLS): `INCOMING_USER` and `INCOMING_PASS` require it with these credentials, as MailDev's `--incoming-user` and `--incoming-pass`. Without them, AUTH is offered and accepts any credentials, and mail without AUTH is still accepted. The SMTP server now runs on `mailin` directly instead of `mailin-embedded`.
 - `LOG_LEVEL` (`silent`, `normal`, `verbose`; default `normal`, the previous output) and `LOG_MAIL_CONTENTS` (logs the JSON of each received mail), as MailDev's `--silent`, `--verbose` and `--log-mail-contents`.
 - Settings menu in the header: "Browser notifications" (permission asked only when ticked, click on a notification opens the mail) and "Open new mail" (navigates to each new mail), both kept in localStorage. The notification permission is no longer requested on load.
 - Width selector (100 %, 1440 to 320 px) on the HTML view, and `device-width` media queries rewritten to `width`.
