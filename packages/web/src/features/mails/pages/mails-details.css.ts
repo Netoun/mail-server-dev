@@ -12,7 +12,8 @@ export const mailDetailsContainer = style({
 
 export const mailHeader = style({
   display: "grid",
-  height: "100px",
+  minHeight: "100px",
+  paddingBlock: "0.75rem",
   alignContent: "center",
   gridTemplateColumns: "1fr auto",
   fontSize: "0.9rem",
