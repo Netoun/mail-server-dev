@@ -1,5 +1,6 @@
 mod db;
 mod headers;
+mod log;
 mod mail_handler;
 mod models;
 mod rest_server;
