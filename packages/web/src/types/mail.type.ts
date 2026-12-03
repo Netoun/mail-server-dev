@@ -6,6 +6,7 @@ export type Attachment = {
   content_disposition: string | null;
   size_bytes: number;
   file_url: string;
+  content_id: string | null;
 };
 
 export type MailHeader = {

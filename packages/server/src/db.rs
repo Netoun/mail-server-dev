@@ -77,5 +77,14 @@ pub fn init_db(db_path: &str) -> Result<Connection, rusqlite::Error> {
         }
     }
 
+    // Content-ID of each attachment, which `cid:` references in the HTML resolve to; attachments
+    // stored before this column existed keep NULL
+    let has_content_id = conn
+        .prepare("SELECT 1 FROM pragma_table_info('attachments') WHERE name = 'content_id'")?
+        .exists([])?;
+    if !has_content_id {
+        conn.execute("ALTER TABLE attachments ADD COLUMN content_id TEXT", [])?;
+    }
+
     Ok(conn)
 }

@@ -1,5 +1,7 @@
 use crate::headers::{Header, parse_headers};
-use crate::models::{Attachment, MailEvent, StoredMail, recipients_from_column};
+use crate::models::{
+    Attachment, MailEvent, StoredMail, recipients_from_column, rewrite_cid_references,
+};
 use async_stream::stream as async_stream;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::{
@@ -206,6 +208,7 @@ impl RestServer {
         let mut mails_with_attachments = Vec::new();
         for mut mail in mails {
             mail.attachments = self.load_attachments_for_mail(mail.id).await;
+            mail.html = rewrite_cid_references(&mail.html, &mail.attachments);
             mails_with_attachments.push(mail);
         }
 
@@ -218,7 +221,7 @@ impl RestServer {
             let conn = crate::db::open_db(&db_path).unwrap();
             let mut stmt = conn
                 .prepare(
-                    "SELECT id, mail_id, filename, content_type, content_disposition, size_bytes, file_url FROM attachments WHERE mail_id = ?",
+                    "SELECT id, mail_id, filename, content_type, content_disposition, size_bytes, file_url, content_id FROM attachments WHERE mail_id = ?",
                 )
                 .unwrap();
             let attachments_iter = stmt.query_map([mail_id], |row| {
@@ -230,6 +233,7 @@ impl RestServer {
                     content_disposition: row.get(4)?,
                     size_bytes: row.get(5)?,
                     file_url: row.get(6)?,
+                    content_id: row.get(7)?,
                 })
             }).unwrap();
 
@@ -381,6 +385,7 @@ impl RestServer {
 
         // Load attachments for this mail
         mail.attachments = self.load_attachments_for_mail(id).await;
+        mail.html = rewrite_cid_references(&mail.html, &mail.attachments);
 
         Ok(Json(mail))
     }
@@ -396,7 +401,8 @@ fn delete_mail_and_attachments(
     let conn = crate::db::open_db(db_path)?;
 
     let file_urls: Vec<String> = {
-        let mut stmt = conn.prepare("SELECT file_url FROM attachments WHERE mail_id = ?")?;
+        let mut stmt =
+            conn.prepare("SELECT file_url, content_id FROM attachments WHERE mail_id = ?")?;
         let rows = stmt.query_map([id], |row| row.get(0))?;
         rows.collect::<Result<_, _>>()?
     };
