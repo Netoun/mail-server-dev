@@ -5,6 +5,7 @@ use mailin::response::{AUTH_OK, AUTHENTICATION_REQUIRED, INVALID_CREDENTIALS};
 use mailin::{Action, Handler, Response, SessionBuilder};
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
 use std::time::Duration;
 use tokio::{sync::broadcast, task};
 
@@ -37,16 +38,26 @@ impl Credentials {
 
 pub struct SmtpServer {
     db_path: String,
+    attachments_dir: PathBuf,
     sender: broadcast::Sender<MailEvent>,
 }
 
 impl SmtpServer {
-    pub fn new(db_path: String, sender: broadcast::Sender<MailEvent>) -> Self {
-        Self { db_path, sender }
+    pub fn new(
+        db_path: String,
+        attachments_dir: PathBuf,
+        sender: broadcast::Sender<MailEvent>,
+    ) -> Self {
+        Self {
+            db_path,
+            attachments_dir,
+            sender,
+        }
     }
 
     pub async fn run(&self) {
         let db_path = self.db_path.clone();
+        let attachments_dir = self.attachments_dir.clone();
         let sender = self.sender.clone();
         let smtp_port = std::env::var("SMTP_PORT").unwrap_or_else(|_| "1025".to_string());
         task::spawn_blocking(move || {
@@ -58,7 +69,11 @@ impl SmtpServer {
             if credentials.is_some() {
                 logger.info("SMTP authentication required");
             }
-            serve(listener, MailinHandler::new(db_path, sender), credentials);
+            serve(
+                listener,
+                MailinHandler::new(db_path, sender).with_attachments_dir(attachments_dir),
+                credentials,
+            );
         })
         .await
         .unwrap();
