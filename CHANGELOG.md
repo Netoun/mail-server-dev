@@ -13,6 +13,8 @@ All notable changes to this project are documented here. The format follows
   `DELETE /api/mails`, which empties mails, attachment rows and attachment files.
 - The raw RFC 822 message of every mail is stored (`raw` column, added to existing databases
   on startup; older mails have it empty).
+- `GET /api/mails/:id/headers` returns every header of a mail (key/value, repeated and folded
+  ones included) read from the stored raw message, and the mail detail has a Headers tab.
 - HTML / Text switch in the mail detail; a button is disabled when the mail has no such part.
 - `GET /api/mails/:id/source` (raw message) and `GET /api/mails/:id/download` (`<id>.eml`,
   `message/rfc822`), and a "Source (size)" tab with a Download button in the mail detail.
