@@ -1,3 +1,4 @@
+use crate::log::Logger;
 use crate::models::{Attachment, MailEvent, Recipient, StoredMail, rewrite_cid_references};
 use mail_parser::{Message, MessageParser, MimeHeaders};
 use mailin_embedded::{
@@ -14,6 +15,7 @@ pub struct MailinHandler {
     db_path: String,
     attachments_dir: PathBuf,
     sender: broadcast::Sender<MailEvent>,
+    logger: Logger,
 }
 
 impl MailinHandler {
@@ -24,6 +26,7 @@ impl MailinHandler {
             db_path,
             attachments_dir: PathBuf::from("./attachments"),
             sender,
+            logger: Logger::global().clone(),
         }
     }
 
@@ -40,16 +43,23 @@ impl MailinHandler {
         self.store()
     }
 
+    fn storage_error(&self, err: rusqlite::Error) -> Response {
+        self.logger
+            .error(format!("Could not store a message: {err}"));
+        INTERNAL_ERROR
+    }
+
     /// Parses the buffered message and stores it. Returns the SMTP reply to send on failure.
     fn store(&self) -> Result<(), Response> {
         let full_message: String = String::from_utf8_lossy(&self.buffer).to_string();
         let message: Message = MessageParser::default()
             .parse(&full_message)
             .ok_or_else(|| {
-                eprintln!("Rejected a message that could not be parsed");
+                self.logger
+                    .error("Rejected a message that could not be parsed");
                 TRANSACTION_FAILED
             })?;
-        let conn = crate::db::open_db(&self.db_path).map_err(storage_error)?;
+        let conn = crate::db::open_db(&self.db_path).map_err(|e| self.storage_error(e))?;
 
         let (from_address, from_name) = first_address(message.from());
         let (to_address, to_name) = first_address(message.to());
@@ -85,13 +95,16 @@ impl MailinHandler {
                 serde_json::to_string(&bcc).unwrap_or_default(),
             ],
         )
-        .map_err(storage_error)?;
+        .map_err(|e| self.storage_error(e))?;
 
         let mail_id = conn.last_insert_rowid();
 
         // Process attachments using correct mail_parser API
         let mut stored_attachments = Vec::new();
-        println!("Processing {} attachments", message.attachment_count());
+        self.logger.info(format!(
+            "Processing {} attachments",
+            message.attachment_count()
+        ));
 
         for i in 0..message.attachment_count() {
             if let Some(attachment) = message.attachment(i as u32) {
@@ -125,7 +138,10 @@ impl MailinHandler {
                 let file_url = format!("/attachments/{}", unique_filename);
                 let file_path = self.attachments_dir.join(&unique_filename);
                 if let Err(err) = std::fs::write(&file_path, &data) {
-                    eprintln!("Could not store attachment {}: {err}", file_path.display());
+                    self.logger.error(format!(
+                        "Could not store attachment {}: {err}",
+                        file_path.display()
+                    ));
                     continue;
                 }
 
@@ -141,7 +157,7 @@ impl MailinHandler {
                         content_id.clone()
                     ],
                 )
-                .map_err(storage_error)?;
+                .map_err(|e| self.storage_error(e))?;
 
                 let attachment_id = conn.last_insert_rowid();
                 stored_attachments.push(Attachment {
@@ -173,6 +189,10 @@ impl MailinHandler {
             is_read: false,
             attachments: stored_attachments,
         };
+        self.logger.verbose(format!(
+            "Received mail {mail_id} from {from_address} to {to_address}: {subject}"
+        ));
+        self.logger.mail_contents(&sse_mail);
         // Notify via SSE
         let _ = self.sender.send(MailEvent::New(Box::new(sse_mail)));
         Ok(())
@@ -197,11 +217,6 @@ impl Handler for MailinHandler {
             Err(response) => response,
         }
     }
-}
-
-fn storage_error(err: rusqlite::Error) -> Response {
-    eprintln!("Could not store a message: {err}");
-    INTERNAL_ERROR
 }
 
 /// Address and display name of the first mailbox in a header, or empty strings.
@@ -392,6 +407,26 @@ mod tests {
         assert_eq!(addresses(&to), ["a@example.com", "b@example.com"]);
         assert_eq!(addresses(&cc), ["c@example.com"]);
         assert_eq!(addresses(&bcc), ["hidden@example.com"]);
+    }
+
+    #[test]
+    fn logs_the_mail_json_only_when_enabled() {
+        for (enabled, expected) in [(true, 1), (false, 0)] {
+            let (mut handler, _dir) = handler_with_db();
+            let (logger, lines) = crate::log::Logger::capturing(crate::log::Level::Normal, enabled);
+            handler.logger = logger;
+            deliver(
+                &mut handler,
+                "From: a@example.com\r\nSubject: Logged\r\n\r\nHi\r\n",
+            );
+            let lines = lines.lock().unwrap();
+            let json = lines
+                .iter()
+                .filter(|l| l.starts_with('{'))
+                .collect::<Vec<_>>();
+            assert_eq!(json.len(), expected);
+            assert!(json.iter().all(|l| l.contains("\"subject\":\"Logged\"")));
+        }
     }
 
     #[test]

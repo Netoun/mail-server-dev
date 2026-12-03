@@ -11,6 +11,12 @@ export const mailFrame = style({
   colorScheme: "light",
 });
 
+// A fixed width wider than the panel scrolls sideways instead of being clamped to it.
+export const frameScroller = style({
+  minWidth: 0,
+  overflowX: "auto",
+});
+
 export const mailText = style({
   margin: 0,
   fontFamily: "inherit",
@@ -44,3 +50,10 @@ export const viewButton = style({
     },
   },
 });
+
+export const widthSelect = style([
+  viewButton,
+  {
+    marginLeft: "auto",
+  },
+]);

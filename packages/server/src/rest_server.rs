@@ -1,4 +1,5 @@
 use crate::headers::{Header, parse_headers};
+use crate::log::Logger;
 use crate::models::{
     Attachment, MailEvent, StoredMail, recipients_from_column, rewrite_cid_references,
 };
@@ -65,7 +66,10 @@ impl RestServer {
         let app = self.router();
         let bind_addr = format!("0.0.0.0:{}", api_port);
         let listener = TcpListener::bind(&bind_addr).await.unwrap();
-        println!("API REST listening on {}", listener.local_addr().unwrap());
+        Logger::global().info(format!(
+            "API REST listening on {}",
+            listener.local_addr().unwrap()
+        ));
         let _ = axum::serve(listener, app.into_make_service())
             .with_graceful_shutdown(shutdown)
             .await;
@@ -73,7 +77,7 @@ impl RestServer {
 
     pub(crate) fn router(self: Arc<Self>) -> Router {
         let static_path = std::env::var("STATIC_DIR").unwrap_or_else(|_| "/app/public".to_string());
-        println!("[Static] Serving static files from: {}", static_path);
+        Logger::global().info(format!("[Static] Serving static files from: {static_path}"));
 
         let static_files =
             ServeDir::new(&static_path).not_found_service(service_fn(|_req: Request| async {
@@ -452,7 +456,10 @@ fn delete_mail_and_attachments(
         if let Err(err) = fs::remove_file(&path)
             && err.kind() != std::io::ErrorKind::NotFound
         {
-            eprintln!("Could not delete attachment {}: {err}", path.display());
+            Logger::global().error(format!(
+                "Could not delete attachment {}: {err}",
+                path.display()
+            ));
         }
     }
 
@@ -471,7 +478,10 @@ fn delete_all_mails_and_attachments(
         Ok(entries) => entries,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(err) => {
-            eprintln!("Could not read {}: {err}", attachments_dir.display());
+            Logger::global().error(format!(
+                "Could not read {}: {err}",
+                attachments_dir.display()
+            ));
             return Ok(());
         }
     };
@@ -480,7 +490,10 @@ fn delete_all_mails_and_attachments(
         if path.is_file()
             && let Err(err) = fs::remove_file(&path)
         {
-            eprintln!("Could not delete attachment {}: {err}", path.display());
+            Logger::global().error(format!(
+                "Could not delete attachment {}: {err}",
+                path.display()
+            ));
         }
     }
     Ok(())

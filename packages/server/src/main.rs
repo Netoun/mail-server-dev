@@ -1,6 +1,7 @@
 mod db;
 mod eml_import;
 mod headers;
+mod log;
 mod mail_handler;
 mod models;
 mod rest_server;
