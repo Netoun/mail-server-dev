@@ -1,4 +1,5 @@
 mod db;
+mod eml_import;
 mod headers;
 mod mail_handler;
 mod models;
@@ -8,6 +9,7 @@ mod smtp_server;
 use db::init_db;
 use rest_server::RestServer;
 use smtp_server::SmtpServer;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::broadcast;
@@ -42,18 +44,33 @@ fn healthcheck(port: &str) -> bool {
             .is_some_and(|status| status.split_whitespace().nth(1) == Some("200"))
 }
 
+/// Creates `mails.db` and `attachments/` under `data_dir`; returns the database path and the
+/// attachments directory.
+fn prepare_data_dir(data_dir: &std::path::Path) -> (String, PathBuf) {
+    let attachments_dir = data_dir.join("attachments");
+    std::fs::create_dir_all(&attachments_dir).unwrap();
+    let db_path = data_dir.join("mails.db").to_string_lossy().into_owned();
+    init_db(&db_path).unwrap();
+    (db_path, attachments_dir)
+}
+
 #[tokio::main]
 async fn run_server() {
-    // Init DB
-    let db_path = "mails.db".to_string();
-    init_db(&db_path).unwrap();
-
-    // Create attachments storage directory
-    std::fs::create_dir_all("./attachments").unwrap_or_default();
+    let data_dir = PathBuf::from(std::env::var("DATA_DIR").unwrap_or_else(|_| ".".to_string()));
+    let (db_path, attachments_dir) = prepare_data_dir(&data_dir);
 
     let (sender, _) = broadcast::channel(100);
-    let smtp_server = SmtpServer::new(db_path.clone(), sender.clone());
-    let rest_server = Arc::new(RestServer::new(db_path.clone(), sender.clone()));
+    let rest_server =
+        Arc::new(RestServer::new(db_path.clone(), sender.clone()).with_data_dir(&data_dir));
+    // Same as GET /reloadMailsFromDirectory: load the `.eml` files left in `<DATA_DIR>/eml`
+    let mut importer = mail_handler::MailinHandler::new(db_path.clone(), sender.clone())
+        .with_attachments_dir(attachments_dir.clone());
+    let imported = eml_import::import_dir(&data_dir.join("eml"), &db_path, &mut importer);
+    println!(
+        "Imported {imported} .eml file(s) from {}",
+        data_dir.join("eml").display()
+    );
+    let smtp_server = SmtpServer::new(db_path.clone(), attachments_dir, sender.clone());
     let smtp_fut = smtp_server.run();
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
     let rest_task = tokio::spawn(rest_server.run(async {
@@ -908,5 +925,80 @@ Content-ID: <logo@acme>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=
         let html = mail["html"].as_str().unwrap();
         assert!(html.contains(&format!("src=\"/api{file_url}\"")), "{html}");
         assert!(html.contains("cid:unknown"), "{html}");
+    }
+
+    const SAMPLE_EML: &str =
+        "From: a@example.com\r\nTo: b@example.com\r\nSubject: fixture\r\n\r\nHello\r\n";
+
+    #[test]
+    fn test_data_dir_holds_database_and_attachments() {
+        let temp_dir = TempDir::new().unwrap();
+        let data_dir = temp_dir.path().join("data");
+        let (db_path, attachments_dir) = prepare_data_dir(&data_dir);
+        assert_eq!(db_path, data_dir.join("mails.db").to_str().unwrap());
+        assert!(data_dir.join("mails.db").is_file());
+        assert_eq!(attachments_dir, data_dir.join("attachments"));
+        assert!(attachments_dir.is_dir());
+    }
+
+    async fn reload(server: &Arc<RestServer>) -> serde_json::Value {
+        let response = Arc::clone(server)
+            .router()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/reloadMailsFromDirectory")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        serde_json::from_slice(&body).unwrap()
+    }
+
+    fn mail_count(db_path: &str) -> i64 {
+        Connection::open(db_path)
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM mails", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn test_eml_files_are_imported_once() {
+        let temp_dir = TempDir::new().unwrap();
+        let data_dir = temp_dir.path();
+        let (db_path, attachments_dir) = prepare_data_dir(data_dir);
+        std::fs::create_dir_all(data_dir.join("eml")).unwrap();
+        std::fs::write(data_dir.join("eml/one.eml"), SAMPLE_EML).unwrap();
+        std::fs::write(data_dir.join("eml/notes.txt"), "not a mail").unwrap();
+        let (sender, _) = broadcast::channel(4);
+        let mut handler = mail_handler::MailinHandler::new(db_path.clone(), sender.clone())
+            .with_attachments_dir(attachments_dir);
+
+        // Startup import, then a second startup
+        assert_eq!(
+            eml_import::import_dir(&data_dir.join("eml"), &db_path, &mut handler),
+            1
+        );
+        assert_eq!(mail_count(&db_path), 1);
+        assert_eq!(
+            eml_import::import_dir(&data_dir.join("eml"), &db_path, &mut handler),
+            0
+        );
+        assert_eq!(mail_count(&db_path), 1);
+
+        // The route picks up a new file and ignores the known one
+        let server = Arc::new(RestServer::new(db_path.clone(), sender).with_data_dir(data_dir));
+        assert_eq!(reload(&server).await["imported"], 0);
+        std::fs::write(
+            data_dir.join("eml/two.eml"),
+            SAMPLE_EML.replace("fixture", "second"),
+        )
+        .unwrap();
+        assert_eq!(reload(&server).await["imported"], 1);
+        assert_eq!(reload(&server).await["imported"], 0);
+        assert_eq!(mail_count(&db_path), 2);
     }
 }

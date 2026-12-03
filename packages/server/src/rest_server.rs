@@ -11,7 +11,7 @@ use axum::{
     routing::{delete, get, patch},
 };
 use futures_util::stream::Stream;
-use std::path::PathBuf;
+use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 use std::{convert::Infallible, fs};
 use tokio::net::TcpListener;
@@ -23,6 +23,7 @@ pub struct RestServer {
     db_path: String,
     sender: broadcast::Sender<MailEvent>,
     attachments_dir: PathBuf,
+    eml_dir: PathBuf,
 }
 
 impl RestServer {
@@ -31,7 +32,15 @@ impl RestServer {
             db_path,
             sender,
             attachments_dir: PathBuf::from("./attachments"),
+            eml_dir: PathBuf::from("./eml"),
         }
+    }
+
+    /// Keeps attachments in `<dir>/attachments` and imports `.eml` files from `<dir>/eml`.
+    pub fn with_data_dir(mut self, dir: &FsPath) -> Self {
+        self.attachments_dir = dir.join("attachments");
+        self.eml_dir = dir.join("eml");
+        self
     }
 
     #[cfg(test)]
@@ -44,6 +53,7 @@ impl RestServer {
             db_path,
             sender,
             attachments_dir,
+            eml_dir: PathBuf::from("./eml"),
         }
     }
 
@@ -73,6 +83,16 @@ impl RestServer {
         Router::new()
             .route("/healthz", get(healthz))
             .route("/api/config", get(config))
+            .route(
+                "/reloadMailsFromDirectory",
+                get({
+                    let this = Arc::clone(&self);
+                    move || {
+                        let this = Arc::clone(&this);
+                        async move { this.reload_from_directory().await }
+                    }
+                }),
+            )
             .route(
                 "/api/mails",
                 get({
@@ -162,6 +182,19 @@ impl RestServer {
             )
             .nest_service("/api/attachments", ServeDir::new(&self.attachments_dir))
             .nest_service("/", static_files)
+    }
+
+    /// Imports the `.eml` files of the import directory that are not stored yet.
+    async fn reload_from_directory(self: Arc<Self>) -> impl IntoResponse {
+        let imported = tokio::task::spawn_blocking(move || {
+            let mut handler =
+                crate::mail_handler::MailinHandler::new(self.db_path.clone(), self.sender.clone())
+                    .with_attachments_dir(self.attachments_dir.clone());
+            crate::eml_import::import_dir(&self.eml_dir, &self.db_path, &mut handler)
+        })
+        .await
+        .unwrap_or(0);
+        axum::Json(serde_json::json!({ "imported": imported }))
     }
 
     async fn list_mails(self: Arc<Self>) -> impl IntoResponse {

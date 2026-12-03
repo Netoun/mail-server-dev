@@ -55,14 +55,19 @@ From another container in the same Compose project, the SMTP host is `mail`, por
 
 ## Configuration
 
-| Variable     | Default       | Purpose                                |
-| ------------ | ------------- | -------------------------------------- |
-| `SMTP_PORT`  | `1025`        | SMTP listening port                    |
-| `API_PORT`   | `1080`        | Web inbox and REST API port            |
-| `STATIC_DIR` | `/app/public` | Directory of the built web UI to serve |
+| Variable     | Default       | Purpose                                                 |
+| ------------ | ------------- | ------------------------------------------------------- |
+| `SMTP_PORT`  | `1025`        | SMTP listening port                                     |
+| `API_PORT`   | `1080`        | Web inbox and REST API port                             |
+| `STATIC_DIR` | `/app/public` | Directory of the built web UI to serve                  |
+| `DATA_DIR`   | `.`           | Directory holding `mails.db`, `attachments/` and `eml/` |
 
-Mail is stored in SQLite (`mails.db`) and attachments in `attachments/`, both in the working
-directory (`/app` in the image). They live as long as the container.
+Mail is stored in SQLite (`mails.db`) and attachments in `attachments/`, both in `DATA_DIR` (the
+working directory by default, `/app` in the image). Mount a volume there to keep them.
+
+Every `.eml` file in `DATA_DIR/eml/` is imported at startup, with the same parsing as a mail
+received over SMTP, and `GET /reloadMailsFromDirectory` imports the new ones (answers
+`{"imported": n}`). A file whose content is already stored is never imported twice.
 
 ## Development
 

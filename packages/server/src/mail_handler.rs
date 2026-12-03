@@ -4,6 +4,7 @@ use mailin_embedded::{
     Handler, Response,
     response::{INTERNAL_ERROR, OK, TRANSACTION_FAILED},
 };
+use std::path::PathBuf;
 use tokio::{io, sync::broadcast};
 
 #[derive(Clone)]
@@ -11,6 +12,7 @@ pub struct MailinHandler {
     buffer: Vec<u8>,
     envelope_to: Vec<String>,
     db_path: String,
+    attachments_dir: PathBuf,
     sender: broadcast::Sender<MailEvent>,
 }
 
@@ -20,8 +22,22 @@ impl MailinHandler {
             buffer: Vec::new(),
             envelope_to: Vec::new(),
             db_path,
+            attachments_dir: PathBuf::from("./attachments"),
             sender,
         }
+    }
+
+    /// Stores attachment files under `dir` instead of `./attachments`.
+    pub fn with_attachments_dir(mut self, dir: PathBuf) -> Self {
+        self.attachments_dir = dir;
+        self
+    }
+
+    /// Stores a raw RFC 822 message as if it had been received over SMTP.
+    pub fn import(&mut self, raw: &[u8]) -> Result<(), Response> {
+        self.buffer = raw.to_vec();
+        self.envelope_to.clear();
+        self.store()
     }
 
     /// Parses the buffered message and stores it. Returns the SMTP reply to send on failure.
@@ -107,9 +123,9 @@ impl MailinHandler {
                 // Save file to disk with unique name
                 let unique_filename = format!("{}_{}_{}", mail_id, i, filename);
                 let file_url = format!("/attachments/{}", unique_filename);
-                let file_path = format!("./attachments/{}", unique_filename);
+                let file_path = self.attachments_dir.join(&unique_filename);
                 if let Err(err) = std::fs::write(&file_path, &data) {
-                    eprintln!("Could not store attachment {file_path}: {err}");
+                    eprintln!("Could not store attachment {}: {err}", file_path.display());
                     continue;
                 }
 
