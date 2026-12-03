@@ -45,3 +45,24 @@ test("the Text button is disabled when the mail has no text, and the HTML shows"
   expect((screen.getByText("Text") as HTMLButtonElement).disabled).toBe(true);
   expect(frame()).not.toBeNull();
 });
+
+test("the Source tab shows the raw message, its size and a Download link", () => {
+  render(
+    <MailBody
+      html="<p>Hi</p>"
+      text="Hi"
+      source={{ id: 7, text: "Subject: Hi\r\n\r\nHi", size: 2048 }}
+    />,
+  );
+
+  fireEvent.click(screen.getByText("Source (2.0 KB)"));
+  expect(frame()).toBeNull();
+  expect(document.querySelector("pre")?.textContent).toBe("Subject: Hi\r\n\r\nHi");
+  const link = screen.getByText("Download") as HTMLAnchorElement;
+  expect(link.getAttribute("href")).toBe("/api/mails/7/download");
+});
+
+test("without a source there is no Source tab", () => {
+  render(<MailBody html="<p>Hi</p>" text="Hi" />);
+  expect(screen.queryByText(/Source/)).toBeNull();
+});

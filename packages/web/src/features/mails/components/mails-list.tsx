@@ -7,9 +7,10 @@ type MailsListProps = {
   data: MailList | undefined;
   isLoading: boolean;
   error: Error | null;
+  emptyMessage?: string;
 };
 
-export const MailsList = ({ data, isLoading, error }: MailsListProps) => {
+export const MailsList = ({ data, isLoading, error, emptyMessage }: MailsListProps) => {
   const [mails, setMails] = useState(data || []);
   const timeoutRef = useRef<number | null>(null);
 
@@ -34,6 +35,9 @@ export const MailsList = ({ data, isLoading, error }: MailsListProps) => {
   if (isLoading) return <div style={{ textAlign: "center", padding: "2em" }}>Loading…</div>;
   if (error)
     return <div style={{ textAlign: "center", padding: "2em" }}>Error loading emails.</div>;
+
+  if (emptyMessage && mails.length === 0)
+    return <div style={{ textAlign: "center", padding: "2em" }}>{emptyMessage}</div>;
 
   return (
     <ul class={mailsListStyles}>

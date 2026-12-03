@@ -1,3 +1,4 @@
+use crate::headers::{Header, parse_headers};
 use crate::models::{Attachment, StoredMail, recipients_from_column};
 use async_stream::stream as async_stream;
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -110,6 +111,36 @@ impl RestServer {
                 }),
             )
             .route(
+                "/api/mails/:id/headers",
+                get({
+                    let this = Arc::clone(&self);
+                    move |Path(id): Path<i64>| {
+                        let this = Arc::clone(&this);
+                        async move { this.get_headers(id).await }
+                    }
+                }),
+            )
+            .route(
+                "/api/mails/:id/source",
+                get({
+                    let this = Arc::clone(&self);
+                    move |Path(id): Path<i64>| {
+                        let this = Arc::clone(&this);
+                        async move { this.get_source(id, false).await }
+                    }
+                }),
+            )
+            .route(
+                "/api/mails/:id/download",
+                get({
+                    let this = Arc::clone(&self);
+                    move |Path(id): Path<i64>| {
+                        let this = Arc::clone(&this);
+                        async move { this.get_source(id, true).await }
+                    }
+                }),
+            )
+            .route(
                 "/api/events",
                 get({
                     let sender = self.sender.clone();
@@ -209,6 +240,23 @@ impl RestServer {
         .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?
     }
 
+    async fn get_headers(
+        self: Arc<Self>,
+        id: i64,
+    ) -> Result<Json<Vec<Header>>, axum::http::StatusCode> {
+        let db_path = self.db_path.clone();
+        tokio::task::spawn_blocking(move || {
+            let conn = crate::db::open_db(&db_path)
+                .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?;
+            let raw: Vec<u8> = conn
+                .query_row("SELECT raw FROM mails WHERE id = ?", [id], |row| row.get(0))
+                .map_err(|_| axum::http::StatusCode::NOT_FOUND)?;
+            Ok(Json(parse_headers(&raw)))
+        })
+        .await
+        .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?
+    }
+
     async fn delete_all_mails(self: Arc<Self>) -> Result<(), axum::http::StatusCode> {
         let db_path = self.db_path.clone();
         let attachments_dir = self.attachments_dir.clone();
@@ -218,6 +266,42 @@ impl RestServer {
         })
         .await
         .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?
+    }
+
+    /// The raw RFC 822 message: inline text for the source view, an `<id>.eml` file for download.
+    async fn get_source(
+        self: Arc<Self>,
+        id: i64,
+        download: bool,
+    ) -> Result<impl IntoResponse, axum::http::StatusCode> {
+        let db_path = self.db_path.clone();
+        let raw: Vec<u8> = tokio::task::spawn_blocking(move || {
+            let conn = crate::db::open_db(&db_path)
+                .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?;
+            conn.query_row("SELECT raw FROM mails WHERE id = ?", [id], |row| row.get(0))
+                .map_err(|err| match err {
+                    rusqlite::Error::QueryReturnedNoRows => axum::http::StatusCode::NOT_FOUND,
+                    _ => axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                })
+        })
+        .await
+        .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)??;
+
+        let (content_type, disposition) = if download {
+            (
+                "message/rfc822",
+                format!("attachment; filename=\"{id}.eml\""),
+            )
+        } else {
+            ("text/plain; charset=utf-8", "inline".to_string())
+        };
+        Ok((
+            [
+                (axum::http::header::CONTENT_TYPE, content_type.to_string()),
+                (axum::http::header::CONTENT_DISPOSITION, disposition),
+            ],
+            raw,
+        ))
     }
 
     async fn get_mail(
