@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- SSE events are now typed: `mail` for a new mail, `delete` (`{"id": N}` or `{"id": "all"}`) for a deletion, so every open tab drops deleted mails without a reload.
 - Web: a "Search..." field in the sidebar filters the mail list client-side on subject, sender, recipients and text.
 - "Delete all emails" button in the inbox (second click within 2 s confirms) and
   `DELETE /api/mails`, which empties mails, attachment rows and attachment files.
