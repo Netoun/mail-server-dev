@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- "Mark all as read" button in the inbox and `PATCH /api/mails/read-all`, which marks every mail read and returns how many were unread.
 - `GET /healthz` (answers `true`, as MailDev does) and `server healthcheck`, which the Docker image
   now runs as its `HEALTHCHECK` every 10 s.
 - SSE events are now typed: `mail` for a new mail, `delete` (`{"id": N}` or `{"id": "all"}`) for a deletion, so every open tab drops deleted mails without a reload.

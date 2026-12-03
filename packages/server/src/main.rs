@@ -416,6 +416,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_read_all_marks_every_mail_read_and_returns_count() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        for n in 0..3 {
+            conn.execute(
+                "INSERT INTO mails (subject, is_read) VALUES (?, ?)",
+                rusqlite::params![format!("Mail {n}"), if n == 0 { 1 } else { 0 }],
+            )
+            .unwrap();
+        }
+        drop(conn);
+
+        let (sender, _) = broadcast::channel(4);
+        let response = Arc::new(RestServer::new(db_path.clone(), sender))
+            .router()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(axum::http::Method::PATCH)
+                    .uri("/api/mails/read-all")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(String::from_utf8(bytes.to_vec()).unwrap(), "2");
+
+        let conn = Connection::open(&db_path).unwrap();
+        let unread: i64 = conn
+            .query_row("SELECT COUNT(*) FROM mails WHERE is_read = 0", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(unread, 0);
+    }
+
+    #[tokio::test]
     async fn test_source_and_download_routes_serve_the_raw_message() {
         let (temp_dir, db_path) = setup_test_db();
         let raw: &[u8] = b"From: a@example.com\r\nSubject: Hi\r\n\r\nBody\r\n";
