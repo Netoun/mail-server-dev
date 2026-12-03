@@ -16,6 +16,8 @@ All notable changes to this project are documented here. The format follows
 - `GET /api/mails/:id/headers` returns every header of a mail (key/value, repeated and folded
   ones included) read from the stored raw message, and the mail detail has a Headers tab.
 - HTML / Text switch in the mail detail; a button is disabled when the mail has no such part.
+- `GET /api/mails/:id/source` (raw message) and `GET /api/mails/:id/download` (`<id>.eml`,
+  `message/rfc822`), and a "Source (size)" tab with a Download button in the mail detail.
 - Every To and Cc recipient is stored, and Bcc is derived from the SMTP envelope (`RCPT TO`
   absent from the headers); the API returns `to`, `cc` and `bcc`, the list shows « first To +N »
   and the detail shows Cc and Bcc when present. Older mails keep their first To.

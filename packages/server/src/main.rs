@@ -386,6 +386,67 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_source_and_download_routes_serve_the_raw_message() {
+        let (temp_dir, db_path) = setup_test_db();
+        let raw: &[u8] = b"From: a@example.com\r\nSubject: Hi\r\n\r\nBody\r\n";
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "INSERT INTO mails (from_address, from_name, to_address, to_name, subject, html, text, date, is_read, raw)
+             VALUES ('a@example.com', 'A', 'b@example.com', 'B', 'Hi', '', 'Body', '2024-01-01T00:00:00Z', 0, ?)",
+            [raw],
+        )
+        .unwrap();
+        let mail_id = conn.last_insert_rowid();
+        drop(conn);
+
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(RestServer::with_attachments_dir(
+            db_path,
+            sender,
+            temp_dir.path().join("attachments"),
+        ));
+        let get = |uri: String| {
+            let router = Arc::clone(&server).router();
+            async move {
+                router
+                    .oneshot(
+                        axum::http::Request::builder()
+                            .uri(uri)
+                            .body(axum::body::Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap()
+            }
+        };
+
+        let source = get(format!("/api/mails/{mail_id}/source")).await;
+        assert_eq!(source.status(), axum::http::StatusCode::OK);
+        let body = axum::body::to_bytes(source.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(body.as_ref(), raw);
+
+        let download = get(format!("/api/mails/{mail_id}/download")).await;
+        assert_eq!(download.status(), axum::http::StatusCode::OK);
+        let headers = download.headers();
+        assert_eq!(headers["content-type"], "message/rfc822");
+        assert_eq!(
+            headers["content-disposition"],
+            format!("attachment; filename=\"{mail_id}.eml\"").as_str()
+        );
+        let body = axum::body::to_bytes(download.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(body.as_ref(), raw);
+
+        for route in ["source", "download"] {
+            let missing = get(format!("/api/mails/9999/{route}")).await;
+            assert_eq!(missing.status(), axum::http::StatusCode::NOT_FOUND);
+        }
+    }
+
+    #[tokio::test]
     async fn test_delete_all_mails_via_api_removes_rows_and_files() {
         let (temp_dir, db_path) = setup_test_db();
         let attachments_dir = temp_dir.path().join("attachments");
