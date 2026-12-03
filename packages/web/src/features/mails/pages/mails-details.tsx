@@ -17,7 +17,7 @@ import {
 import dayjs from "dayjs";
 import { useLocation } from "preact-iso";
 import { Attachments } from "../components/attachments";
-import { MailBody } from "../components/mail-body";
+import { MailBody, MailSource } from "../components/mail-body";
 
 type MailDetailsProps = {
   id: string;
@@ -29,6 +29,16 @@ export const MailDetails = ({ id }: MailDetailsProps) => {
   const { data, isLoading, error } = useQuery<Mail>({
     queryKey: ["mail", id],
     queryFn: () => fetch(`/api/mails/${id}`).then((res) => res.json()),
+  });
+
+  const { data: source } = useQuery<MailSource>({
+    queryKey: ["mail-source", id],
+    queryFn: async () => {
+      const res = await fetch(`/api/mails/${id}/source`);
+      if (!res.ok) throw new Error("source not found");
+      const bytes = await res.arrayBuffer();
+      return { id: Number(id), text: new TextDecoder().decode(bytes), size: bytes.byteLength };
+    },
   });
 
   const deleteMail = useMutation({
@@ -126,7 +136,7 @@ export const MailDetails = ({ id }: MailDetailsProps) => {
         </div>
       </div>
       <div class={mailBodyContainer}>
-        <MailBody html={data.html} text={data.text} />
+        <MailBody html={data.html} text={data.text} source={source} />
       </div>
       <Attachments attachments={data.attachments} />
       <div class={mailFooter}>
