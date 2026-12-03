@@ -79,6 +79,16 @@ impl RestServer {
                 }),
             )
             .route(
+                "/api/mails",
+                delete({
+                    let this = Arc::clone(&self);
+                    move || {
+                        let this = Arc::clone(&this);
+                        async move { this.delete_all_mails().await }
+                    }
+                }),
+            )
+            .route(
                 "/api/mails/:id",
                 get({
                     let this = Arc::clone(&self);
@@ -192,6 +202,17 @@ impl RestServer {
         .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?
     }
 
+    async fn delete_all_mails(self: Arc<Self>) -> Result<(), axum::http::StatusCode> {
+        let db_path = self.db_path.clone();
+        let attachments_dir = self.attachments_dir.clone();
+        tokio::task::spawn_blocking(move || {
+            delete_all_mails_and_attachments(&db_path, &attachments_dir)
+                .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)
+        })
+        .await
+        .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?
+    }
+
     async fn get_mail(
         self: Arc<Self>,
         id: i64,
@@ -270,6 +291,33 @@ fn delete_mail_and_attachments(
         }
     }
 
+    Ok(())
+}
+
+/// Empty the mails and attachments tables, then remove every file of the attachments directory.
+fn delete_all_mails_and_attachments(
+    db_path: &str,
+    attachments_dir: &std::path::Path,
+) -> Result<(), rusqlite::Error> {
+    let conn = crate::db::open_db(db_path)?;
+    conn.execute("DELETE FROM mails", [])?;
+
+    let entries = match fs::read_dir(attachments_dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => {
+            eprintln!("Could not read {}: {err}", attachments_dir.display());
+            return Ok(());
+        }
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file()
+            && let Err(err) = fs::remove_file(&path)
+        {
+            eprintln!("Could not delete attachment {}: {err}", path.display());
+        }
+    }
     Ok(())
 }
 
