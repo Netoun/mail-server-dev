@@ -2,14 +2,16 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 
-import { MailBody } from "./mail-body";
+import { MailBody, rewriteDeviceWidth } from "./mail-body";
 
 // Class names are irrelevant here, and vanilla-extract output is not built in the test run.
 vi.mock("./mail-body.css", () => ({
+  frameScroller: "",
   mailFrame: "",
   mailText: "",
   viewButton: "",
   viewSwitch: "",
+  widthSelect: "",
 }));
 
 afterEach(cleanup);
@@ -65,4 +67,50 @@ test("the Source tab shows the raw message, its size and a Download link", () =>
 test("without a source there is no Source tab", () => {
   render(<MailBody html="<p>Hi</p>" text="Hi" />);
   expect(screen.queryByText(/Source/)).toBeNull();
+});
+
+test("the width selector offers the fixed widths and defaults to 100%", () => {
+  render(<MailBody html="<p>Hi</p>" text="Hi" />);
+
+  const select = screen.getByLabelText("Preview width") as HTMLSelectElement;
+  expect([...select.options].map((option) => option.value)).toEqual([
+    "100%",
+    "1440",
+    "1024",
+    "768",
+    "425",
+    "375",
+    "320",
+  ]);
+  expect(select.value).toBe("100%");
+  expect(frame()?.style.width).toBe("100%");
+  expect(frame()?.getAttribute("sandbox")).toBe(
+    "allow-same-origin allow-popups allow-popups-to-escape-sandbox",
+  );
+
+  fireEvent.change(select, { target: { value: "1440" } });
+  expect(frame()?.style.width).toBe("1440px");
+  // No max-width clamp: the frame keeps 1440 px and its wrapper scrolls.
+  expect(frame()?.style.maxWidth).toBe("");
+
+  fireEvent.change(select, { target: { value: "375" } });
+  expect(frame()?.style.width).toBe("375px");
+});
+
+test("the width selector is hidden outside the HTML view", () => {
+  render(<MailBody html="<p>Hi</p>" text="Hi" />);
+  fireEvent.click(screen.getByText("Text"));
+  expect(screen.queryByLabelText("Preview width")).toBeNull();
+});
+
+test("device-width media queries are rewritten to width", () => {
+  expect(
+    rewriteDeviceWidth(
+      "@media only screen and (max-device-width: 480px) and ( min-device-width : 320px) {} @media (device-width: 1px) {}",
+    ),
+  ).toBe(
+    "@media only screen and (max-width: 480px) and (min-width : 320px) {} @media (width: 1px) {}",
+  );
+  const viewport = '<meta name="viewport" content="width=device-width">';
+  expect(rewriteDeviceWidth(viewport)).toBe(viewport);
 });
