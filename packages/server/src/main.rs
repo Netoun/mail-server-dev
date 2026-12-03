@@ -54,6 +54,7 @@ async fn shutdown_signal() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mailin_embedded::Handler;
     use rusqlite::Connection;
     use tempfile::TempDir;
     use tower::ServiceExt;
@@ -228,6 +229,77 @@ mod tests {
             )
             .unwrap();
         assert_eq!(attachment_count, 0);
+    }
+
+    async fn get_json(db_path: String, id: i64) -> serde_json::Value {
+        let (sender, _) = broadcast::channel(4);
+        let response = Arc::new(RestServer::new(db_path, sender))
+            .router()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri(format!("/api/mails/{id}"))
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[tokio::test]
+    async fn test_old_database_keeps_first_to_and_new_mail_exposes_all_recipients() {
+        let temp_dir = TempDir::new().unwrap();
+        let db_path = temp_dir.path().join("old.db").to_str().unwrap().to_string();
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "CREATE TABLE mails (id INTEGER PRIMARY KEY AUTOINCREMENT, from_address TEXT, from_name TEXT, to_address TEXT, to_name TEXT, subject TEXT, html TEXT, text TEXT, date TEXT, is_read INTEGER DEFAULT 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO mails (from_address, from_name, to_address, to_name, subject, html, text, date) VALUES ('s@example.com', '', 'first@example.com', 'First', 'old', '', '', '2024-01-01T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+        init_db(&db_path).unwrap();
+
+        let old = get_json(db_path.clone(), 1).await;
+        assert_eq!(old["to"][0]["address"], "first@example.com");
+        assert_eq!(old["to"].as_array().unwrap().len(), 1);
+        assert_eq!(old["cc"].as_array().unwrap().len(), 0);
+        assert_eq!(old["bcc"].as_array().unwrap().len(), 0);
+
+        let (sender, _) = broadcast::channel(4);
+        let mut handler = crate::mail_handler::MailinHandler::new(db_path.clone(), sender);
+        let envelope = [
+            "a@example.com",
+            "b@example.com",
+            "c@example.com",
+            "hidden@example.com",
+        ]
+        .map(String::from);
+        handler.data_start("example.com", "s@example.com", false, &envelope);
+        handler
+            .data(b"From: s@example.com\r\nTo: a@example.com, b@example.com\r\nCc: c@example.com\r\nSubject: x\r\n\r\nHi\r\n")
+            .unwrap();
+        handler.data_end();
+
+        let mail = get_json(db_path, 2).await;
+        let addresses = |key: &str| -> Vec<String> {
+            mail[key]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r["address"].as_str().unwrap().to_string())
+                .collect()
+        };
+        assert_eq!(addresses("to"), ["a@example.com", "b@example.com"]);
+        assert_eq!(addresses("cc"), ["c@example.com"]);
+        assert_eq!(addresses("bcc"), ["hidden@example.com"]);
     }
 
     #[tokio::test]

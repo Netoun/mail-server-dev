@@ -13,6 +13,7 @@ import { useLocation } from "preact-iso";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { formatRelativeTimeFormat } from "../../../utils/date";
+import { toSummary } from "../../../utils/recipients";
 import { useSidebarStore } from "../../../lib/sidebar-store";
 
 export type MailItemProps = {
@@ -58,6 +59,7 @@ export const MailItem = ({ mail }: MailItemProps) => {
           <span class={mailDate}>{date}</span>
         </div>
         <span class={mailSubject}>{mail.subject}</span>
+        <span class={mailDate}>{toSummary(mail.to)}</span>
       </div>
       <span class={mailPreview}>{mail.text}</span>
     </li>

@@ -11,6 +11,9 @@ All notable changes to this project are documented here. The format follows
 - The raw RFC 822 message of every mail is stored (`raw` column, added to existing databases
   on startup; older mails have it empty).
 - HTML / Text switch in the mail detail; a button is disabled when the mail has no such part.
+- Every To and Cc recipient is stored, and Bcc is derived from the SMTP envelope (`RCPT TO`
+  absent from the headers); the API returns `to`, `cc` and `bcc`, the list shows « first To +N »
+  and the detail shows Cc and Bcc when present. Older mails keep their first To.
 
 - MIT `LICENSE` file, package metadata and community files (contributing guide, code of
   conduct, security policy, issue and pull request templates).

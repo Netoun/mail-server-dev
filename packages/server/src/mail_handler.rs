@@ -1,4 +1,4 @@
-use crate::models::{Attachment, StoredMail};
+use crate::models::{Attachment, Recipient, StoredMail};
 use mail_parser::{Message, MessageParser, MimeHeaders};
 use mailin_embedded::{
     Handler, Response,
@@ -9,6 +9,7 @@ use tokio::{io, sync::broadcast};
 #[derive(Clone)]
 pub struct MailinHandler {
     buffer: Vec<u8>,
+    envelope_to: Vec<String>,
     db_path: String,
     sender: broadcast::Sender<StoredMail>,
 }
@@ -17,6 +18,7 @@ impl MailinHandler {
     pub fn new(db_path: String, sender: broadcast::Sender<StoredMail>) -> Self {
         Self {
             buffer: Vec::new(),
+            envelope_to: Vec::new(),
             db_path,
             sender,
         }
@@ -35,6 +37,9 @@ impl MailinHandler {
 
         let (from_address, from_name) = first_address(message.from());
         let (to_address, to_name) = first_address(message.to());
+        let to = recipients(message.to());
+        let cc = recipients(message.cc());
+        let bcc = bcc_recipients(&self.envelope_to, &[&to, &cc]);
         let subject = message.subject().unwrap_or_default().to_string();
         let html = message
             .body_html(0)
@@ -48,7 +53,7 @@ impl MailinHandler {
 
         // Insert mail record first to get the ID
         conn.execute(
-            "INSERT INTO mails (from_address, from_name, to_address, to_name, subject, html, text, date, is_read, raw) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
+            "INSERT INTO mails (from_address, from_name, to_address, to_name, subject, html, text, date, is_read, raw, to_list, cc_list, bcc_list) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)",
             rusqlite::params![
                 from_address,
                 from_name,
@@ -59,6 +64,9 @@ impl MailinHandler {
                 text,
                 date,
                 self.buffer,
+                serde_json::to_string(&to).unwrap_or_default(),
+                serde_json::to_string(&cc).unwrap_or_default(),
+                serde_json::to_string(&bcc).unwrap_or_default(),
             ],
         )
         .map_err(storage_error)?;
@@ -136,6 +144,9 @@ impl MailinHandler {
             from_name: from_name.to_string(),
             to_address: to_address.clone(),
             to_name: to_name.to_string(),
+            to,
+            cc,
+            bcc,
             subject: subject.clone(),
             html: html.clone(),
             text: text.clone(),
@@ -150,14 +161,9 @@ impl MailinHandler {
 }
 
 impl Handler for MailinHandler {
-    fn data_start(
-        &mut self,
-        _domain: &str,
-        _from: &str,
-        _is8bit: bool,
-        _to: &[String],
-    ) -> Response {
+    fn data_start(&mut self, _domain: &str, _from: &str, _is8bit: bool, to: &[String]) -> Response {
         self.buffer.clear();
+        self.envelope_to = to.to_vec();
         OK
     }
 
@@ -190,6 +196,37 @@ fn first_address(address: Option<&mail_parser::Address>) -> (String, String) {
             )
         })
         .unwrap_or_default()
+}
+
+/// Every mailbox of a header, in order.
+fn recipients(address: Option<&mail_parser::Address>) -> Vec<Recipient> {
+    address
+        .map(|a| {
+            a.iter()
+                .filter_map(|m| {
+                    Some(Recipient {
+                        address: m.address.as_deref()?.to_string(),
+                        name: m.name.as_deref().unwrap_or_default().to_string(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Envelope recipients (`RCPT TO`) that appear in none of the header lists.
+fn bcc_recipients(envelope: &[String], headers: &[&Vec<Recipient>]) -> Vec<Recipient> {
+    let mut bcc: Vec<Recipient> = Vec::new();
+    for address in envelope {
+        let known = |r: &Recipient| r.address.eq_ignore_ascii_case(address);
+        if !headers.iter().any(|list| list.iter().any(known)) && !bcc.iter().any(known) {
+            bcc.push(Recipient {
+                address: address.clone(),
+                name: String::new(),
+            });
+        }
+    }
+    bcc
 }
 
 fn now() -> mail_parser::DateTime {
@@ -303,6 +340,39 @@ mod tests {
             .query_row("SELECT raw FROM mails", [], |r| r.get(0))
             .unwrap();
         assert_eq!(stored, raw);
+    }
+
+    #[test]
+    fn stores_all_to_cc_and_derives_bcc_from_the_envelope() {
+        let (mut handler, _dir) = handler_with_db();
+        let envelope = [
+            "a@example.com",
+            "b@example.com",
+            "c@example.com",
+            "hidden@example.com",
+        ]
+        .map(String::from);
+        handler.data_start("example.com", "s@example.com", false, &envelope);
+        handler
+            .data(b"From: s@example.com\r\nTo: A <a@example.com>, b@example.com\r\nCc: c@example.com\r\nSubject: x\r\n\r\nHi\r\n")
+            .unwrap();
+        assert_eq!(handler.data_end().code, 250);
+        let conn = Connection::open(&handler.db_path).unwrap();
+        let (to, cc, bcc): (String, String, String) = conn
+            .query_row("SELECT to_list, cc_list, bcc_list FROM mails", [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+            .unwrap();
+        let addresses = |json: &str| -> Vec<String> {
+            serde_json::from_str::<Vec<Recipient>>(json)
+                .unwrap()
+                .into_iter()
+                .map(|r| r.address)
+                .collect()
+        };
+        assert_eq!(addresses(&to), ["a@example.com", "b@example.com"]);
+        assert_eq!(addresses(&cc), ["c@example.com"]);
+        assert_eq!(addresses(&bcc), ["hidden@example.com"]);
     }
 
     #[test]

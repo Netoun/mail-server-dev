@@ -1,4 +1,4 @@
-use crate::models::{Attachment, StoredMail};
+use crate::models::{Attachment, StoredMail, recipients_from_column};
 use async_stream::stream as async_stream;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::{
@@ -115,7 +115,7 @@ impl RestServer {
             let conn = crate::db::open_db(&db_path).unwrap();
             let mut stmt = conn
                 .prepare(
-                    "SELECT id, from_address, from_name, to_address, to_name, subject, html, text, date, is_read FROM mails ORDER BY date DESC",
+                    "SELECT id, from_address, from_name, to_address, to_name, subject, html, text, date, is_read, to_list, cc_list, bcc_list FROM mails ORDER BY date DESC",
                 )
                 .unwrap();
             let mails_iter = stmt.query_map([], |row| {
@@ -128,6 +128,12 @@ impl RestServer {
                         from_name: row.get(2)?,
                         to_address: row.get(3)?,
                         to_name: row.get(4)?,
+                        to: recipients_from_column(
+                            row.get(10)?,
+                            Some((&row.get::<_, String>(3)?, &row.get::<_, String>(4)?)),
+                        ),
+                        cc: recipients_from_column(row.get(11)?, None),
+                        bcc: recipients_from_column(row.get(12)?, None),
                         subject: row.get(5)?,
                         html: row.get(6)?,
                         text: row.get(7)?,
@@ -202,7 +208,7 @@ impl RestServer {
                 .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?;
             let mut stmt = conn
                 .prepare(
-                    "SELECT id, from_address, from_name, to_address, to_name, subject, html, text, date, is_read FROM mails WHERE id = ?",
+                    "SELECT id, from_address, from_name, to_address, to_name, subject, html, text, date, is_read, to_list, cc_list, bcc_list FROM mails WHERE id = ?",
                 )
                 .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?;
             let mail = stmt
@@ -213,6 +219,12 @@ impl RestServer {
                         from_name: row.get(2)?,
                         to_address: row.get(3)?,
                         to_name: row.get(4)?,
+                        to: recipients_from_column(
+                            row.get(10)?,
+                            Some((&row.get::<_, String>(3)?, &row.get::<_, String>(4)?)),
+                        ),
+                        cc: recipients_from_column(row.get(11)?, None),
+                        bcc: recipients_from_column(row.get(12)?, None),
                         subject: row.get(5)?,
                         html: row.get(6)?,
                         text: row.get(7)?,
