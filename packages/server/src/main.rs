@@ -1001,4 +1001,34 @@ Content-ID: <logo@acme>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=
         assert_eq!(reload(&server).await["imported"], 0);
         assert_eq!(mail_count(&db_path), 2);
     }
+
+    #[test]
+    fn test_concurrent_imports_do_not_duplicate() {
+        let temp_dir = TempDir::new().unwrap();
+        let data_dir = temp_dir.path();
+        let (db_path, attachments_dir) = prepare_data_dir(data_dir);
+        std::fs::create_dir_all(data_dir.join("eml")).unwrap();
+        for i in 0..30 {
+            std::fs::write(
+                data_dir.join(format!("eml/{i}.eml")),
+                SAMPLE_EML.replace("fixture", &format!("mail {i}")),
+            )
+            .unwrap();
+        }
+        let (sender, _) = broadcast::channel(4);
+        let threads: Vec<_> = (0..3)
+            .map(|_| {
+                let (db_path, dir, sender) = (db_path.clone(), attachments_dir.clone(), sender.clone());
+                let eml = data_dir.join("eml");
+                std::thread::spawn(move || {
+                    let mut handler = mail_handler::MailinHandler::new(db_path.clone(), sender)
+                        .with_attachments_dir(dir);
+                    eml_import::import_dir(&eml, &db_path, &mut handler)
+                })
+            })
+            .collect();
+        let total: usize = threads.into_iter().map(|t| t.join().unwrap()).sum();
+        assert_eq!(total, 30);
+        assert_eq!(mail_count(&db_path), 30);
+    }
 }

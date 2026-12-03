@@ -1,10 +1,15 @@
 use crate::mail_handler::MailinHandler;
 use std::path::Path;
+use std::sync::Mutex;
+
+/// Serializes imports, so the "already stored?" check and the insert cannot interleave.
+static IMPORT_LOCK: Mutex<()> = Mutex::new(());
 
 /// Imports every `.eml` file of `dir` (sorted by name) through the SMTP parsing path and returns
 /// how many were added. A file whose raw bytes are already stored is skipped, so importing the
 /// same directory twice adds nothing. A missing directory imports nothing.
 pub fn import_dir(dir: &Path, db_path: &str, handler: &mut MailinHandler) -> usize {
+    let _guard = IMPORT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(entries) = std::fs::read_dir(dir) else {
         return 0;
     };
