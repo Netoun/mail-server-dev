@@ -12,7 +12,7 @@ import {
 import { MailsList } from "../mails/components/mails-list";
 import { MailList } from "../../types/mail.type";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { filterMails } from "../../utils/filter-mails";
 import { markAllReadButton } from "./delete-all-button.css";
 import { DeleteAllButton } from "./delete-all-button";
@@ -24,6 +24,8 @@ import { useSidebarStore } from "../../lib/sidebar-store";
 export function Sidebar() {
   const queryClient = useQueryClient();
   const location = useLocation();
+  const locationRef = useRef(location);
+  locationRef.current = location;
   const { data, isLoading, error } = useQuery<MailList>({
     queryKey: ["mails"],
     queryFn: () => fetch("/api/mails").then((res) => res.json()),
@@ -54,7 +56,8 @@ export function Sidebar() {
       refresh();
       try {
         const mail = JSON.parse(event.data);
-        if (mail) onNewMail(mail, useSettingsStore.getState(), (path) => location.route(path));
+        if (mail)
+          onNewMail(mail, useSettingsStore.getState(), (path) => locationRef.current.route(path));
       } catch {}
     });
     es.addEventListener("delete", () => {
@@ -62,7 +65,7 @@ export function Sidebar() {
       queryClient.invalidateQueries({ queryKey: ["mail"] });
     });
     return () => es.close();
-  }, [queryClient, location]);
+  }, [queryClient]);
 
   // Update page title with unread email count
   useEffect(() => {

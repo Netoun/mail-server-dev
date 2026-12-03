@@ -5,8 +5,8 @@ import { vanillaExtractPlugin } from "@vanilla-extract/vite-plugin";
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [vanillaExtractPlugin(), preact()],
-  // Inline react-query so the preact preset's react -> preact/compat alias applies in tests.
-  test: { server: { deps: { inline: [/@tanstack/] } } },
+  // Inline react-query and zustand so the preact preset's react -> preact/compat alias applies in tests.
+  test: { server: { deps: { inline: [/@tanstack/, /zustand/] } } },
   server: {
     proxy: {
       "/api": {
