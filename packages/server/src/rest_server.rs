@@ -6,7 +6,7 @@ use axum::{
     Json, Router,
     extract::{Path, Request},
     response::{Html, IntoResponse},
-    routing::{delete, get},
+    routing::{delete, get, patch},
 };
 use futures_util::stream::Stream;
 use std::path::PathBuf;
@@ -69,6 +69,7 @@ impl RestServer {
             }));
 
         Router::new()
+            .route("/healthz", get(healthz))
             .route(
                 "/api/mails",
                 get({
@@ -86,6 +87,16 @@ impl RestServer {
                     move || {
                         let this = Arc::clone(&this);
                         async move { this.delete_all_mails().await }
+                    }
+                }),
+            )
+            .route(
+                "/api/mails/read-all",
+                patch({
+                    let this = Arc::clone(&self);
+                    move || {
+                        let this = Arc::clone(&this);
+                        async move { this.mark_all_read().await }
                     }
                 }),
             )
@@ -239,6 +250,20 @@ impl RestServer {
         .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)??;
         let _ = self.sender.send(MailEvent::Delete(Some(id)));
         Ok(())
+    }
+
+    /// Mark every mail as read and return how many were unread.
+    async fn mark_all_read(self: Arc<Self>) -> Result<Json<usize>, axum::http::StatusCode> {
+        let db_path = self.db_path.clone();
+        tokio::task::spawn_blocking(move || {
+            let conn = crate::db::open_db(&db_path)
+                .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?;
+            conn.execute("UPDATE mails SET is_read = 1 WHERE is_read = 0", [])
+                .map(Json)
+                .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)
+        })
+        .await
+        .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?
     }
 
     async fn get_headers(
@@ -445,4 +470,12 @@ async fn sse_events(
         }
     };
     Sse::new(stream).keep_alive(KeepAlive::default())
+}
+
+/// Liveness probe, same answer as MailDev: the JSON value `true`.
+async fn healthz() -> impl IntoResponse {
+    (
+        [(axum::http::header::CONTENT_TYPE, "application/json")],
+        "true",
+    )
 }

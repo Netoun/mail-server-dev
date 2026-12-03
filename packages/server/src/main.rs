@@ -12,8 +12,38 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::broadcast;
 
+fn main() {
+    // `server healthcheck` is the Docker HEALTHCHECK: the `scratch` image has no wget.
+    if std::env::args().nth(1).as_deref() == Some("healthcheck") {
+        let port = std::env::var("API_PORT").unwrap_or_else(|_| "1080".to_string());
+        std::process::exit(if healthcheck(&port) { 0 } else { 1 });
+    }
+    run_server();
+}
+
+/// True when `GET /healthz` on the local HTTP port answers 200.
+fn healthcheck(port: &str) -> bool {
+    use std::io::{Read, Write};
+    let timeout = Duration::from_secs(5);
+    let Ok(addr) = format!("127.0.0.1:{port}").parse() else {
+        return false;
+    };
+    let Ok(mut stream) = std::net::TcpStream::connect_timeout(&addr, timeout) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(timeout));
+    let request = "GET /healthz HTTP/1.0\r\nHost: localhost\r\n\r\n";
+    let mut response = String::new();
+    stream.write_all(request.as_bytes()).is_ok()
+        && stream.read_to_string(&mut response).is_ok()
+        && response
+            .lines()
+            .next()
+            .is_some_and(|status| status.split_whitespace().nth(1) == Some("200"))
+}
+
 #[tokio::main]
-async fn main() {
+async fn run_server() {
     // Init DB
     let db_path = "mails.db".to_string();
     init_db(&db_path).unwrap();
@@ -386,6 +416,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_read_all_marks_every_mail_read_and_returns_count() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        for n in 0..3 {
+            conn.execute(
+                "INSERT INTO mails (subject, is_read) VALUES (?, ?)",
+                rusqlite::params![format!("Mail {n}"), if n == 0 { 1 } else { 0 }],
+            )
+            .unwrap();
+        }
+        drop(conn);
+
+        let (sender, _) = broadcast::channel(4);
+        let response = Arc::new(RestServer::new(db_path.clone(), sender))
+            .router()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(axum::http::Method::PATCH)
+                    .uri("/api/mails/read-all")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(String::from_utf8(bytes.to_vec()).unwrap(), "2");
+
+        let conn = Connection::open(&db_path).unwrap();
+        let unread: i64 = conn
+            .query_row("SELECT COUNT(*) FROM mails WHERE is_read = 0", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(unread, 0);
+    }
+
+    #[tokio::test]
     async fn test_source_and_download_routes_serve_the_raw_message() {
         let (temp_dir, db_path) = setup_test_db();
         let raw: &[u8] = b"From: a@example.com\r\nSubject: Hi\r\n\r\nBody\r\n";
@@ -503,6 +573,62 @@ mod tests {
         };
         assert_eq!((count("mails"), count("attachments")), (0, 0));
         assert!(files.iter().all(|f| !f.exists()) && !orphan.exists());
+    }
+
+    #[tokio::test]
+    async fn test_healthz_returns_true() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(RestServer::new(db_path, sender));
+        let response = server
+            .router()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/healthz")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        assert_eq!(&body[..], b"true");
+    }
+
+    /// Serves one canned response on a free port and returns the port.
+    fn serve_once(response: &'static str) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port().to_string();
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = stream.read(&mut buf);
+            let _ = stream.write_all(response.as_bytes());
+        });
+        port
+    }
+
+    #[test]
+    fn test_healthcheck_succeeds_on_200() {
+        let port = serve_once("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ntrue");
+        assert!(healthcheck(&port));
+    }
+
+    #[test]
+    fn test_healthcheck_fails_on_non_200() {
+        let port = serve_once("HTTP/1.1 500 Internal Server Error\r\n\r\n");
+        assert!(!healthcheck(&port));
+    }
+
+    #[test]
+    fn test_healthcheck_fails_when_nothing_listens() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port().to_string();
+        drop(listener);
+        assert!(!healthcheck(&port));
     }
 
     #[test]
