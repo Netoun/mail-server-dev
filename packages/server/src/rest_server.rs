@@ -72,6 +72,7 @@ impl RestServer {
 
         Router::new()
             .route("/healthz", get(healthz))
+            .route("/api/config", get(config))
             .route(
                 "/api/mails",
                 get({
@@ -484,4 +485,16 @@ async fn healthz() -> impl IntoResponse {
         [(axum::http::header::CONTENT_TYPE, "application/json")],
         "true",
     )
+}
+
+/// Runtime settings the web UI shows on its home page: version, real ports and active options.
+async fn config() -> impl IntoResponse {
+    let var =
+        |name: &str, default: &str| std::env::var(name).unwrap_or_else(|_| default.to_string());
+    Json(serde_json::json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "smtpPort": var("SMTP_PORT", "1025"),
+        "apiPort": var("API_PORT", "1080"),
+        "options": { "staticDir": var("STATIC_DIR", "/app/public") },
+    }))
 }
