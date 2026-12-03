@@ -12,8 +12,38 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::broadcast;
 
+fn main() {
+    // `server healthcheck` is the Docker HEALTHCHECK: the `scratch` image has no wget.
+    if std::env::args().nth(1).as_deref() == Some("healthcheck") {
+        let port = std::env::var("API_PORT").unwrap_or_else(|_| "1080".to_string());
+        std::process::exit(if healthcheck(&port) { 0 } else { 1 });
+    }
+    run_server();
+}
+
+/// True when `GET /healthz` on the local HTTP port answers 200.
+fn healthcheck(port: &str) -> bool {
+    use std::io::{Read, Write};
+    let timeout = Duration::from_secs(5);
+    let Ok(addr) = format!("127.0.0.1:{port}").parse() else {
+        return false;
+    };
+    let Ok(mut stream) = std::net::TcpStream::connect_timeout(&addr, timeout) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(timeout));
+    let request = "GET /healthz HTTP/1.0\r\nHost: localhost\r\n\r\n";
+    let mut response = String::new();
+    stream.write_all(request.as_bytes()).is_ok()
+        && stream.read_to_string(&mut response).is_ok()
+        && response
+            .lines()
+            .next()
+            .is_some_and(|status| status.split_whitespace().nth(1) == Some("200"))
+}
+
 #[tokio::main]
-async fn main() {
+async fn run_server() {
     // Init DB
     let db_path = "mails.db".to_string();
     init_db(&db_path).unwrap();
@@ -426,6 +456,67 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_source_and_download_routes_serve_the_raw_message() {
+        let (temp_dir, db_path) = setup_test_db();
+        let raw: &[u8] = b"From: a@example.com\r\nSubject: Hi\r\n\r\nBody\r\n";
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "INSERT INTO mails (from_address, from_name, to_address, to_name, subject, html, text, date, is_read, raw)
+             VALUES ('a@example.com', 'A', 'b@example.com', 'B', 'Hi', '', 'Body', '2024-01-01T00:00:00Z', 0, ?)",
+            [raw],
+        )
+        .unwrap();
+        let mail_id = conn.last_insert_rowid();
+        drop(conn);
+
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(RestServer::with_attachments_dir(
+            db_path,
+            sender,
+            temp_dir.path().join("attachments"),
+        ));
+        let get = |uri: String| {
+            let router = Arc::clone(&server).router();
+            async move {
+                router
+                    .oneshot(
+                        axum::http::Request::builder()
+                            .uri(uri)
+                            .body(axum::body::Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap()
+            }
+        };
+
+        let source = get(format!("/api/mails/{mail_id}/source")).await;
+        assert_eq!(source.status(), axum::http::StatusCode::OK);
+        let body = axum::body::to_bytes(source.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(body.as_ref(), raw);
+
+        let download = get(format!("/api/mails/{mail_id}/download")).await;
+        assert_eq!(download.status(), axum::http::StatusCode::OK);
+        let headers = download.headers();
+        assert_eq!(headers["content-type"], "message/rfc822");
+        assert_eq!(
+            headers["content-disposition"],
+            format!("attachment; filename=\"{mail_id}.eml\"").as_str()
+        );
+        let body = axum::body::to_bytes(download.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(body.as_ref(), raw);
+
+        for route in ["source", "download"] {
+            let missing = get(format!("/api/mails/9999/{route}")).await;
+            assert_eq!(missing.status(), axum::http::StatusCode::NOT_FOUND);
+        }
+    }
+
+    #[tokio::test]
     async fn test_delete_all_mails_via_api_removes_rows_and_files() {
         let (temp_dir, db_path) = setup_test_db();
         let attachments_dir = temp_dir.path().join("attachments");
@@ -482,6 +573,62 @@ mod tests {
         };
         assert_eq!((count("mails"), count("attachments")), (0, 0));
         assert!(files.iter().all(|f| !f.exists()) && !orphan.exists());
+    }
+
+    #[tokio::test]
+    async fn test_healthz_returns_true() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(RestServer::new(db_path, sender));
+        let response = server
+            .router()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/healthz")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        assert_eq!(&body[..], b"true");
+    }
+
+    /// Serves one canned response on a free port and returns the port.
+    fn serve_once(response: &'static str) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port().to_string();
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = stream.read(&mut buf);
+            let _ = stream.write_all(response.as_bytes());
+        });
+        port
+    }
+
+    #[test]
+    fn test_healthcheck_succeeds_on_200() {
+        let port = serve_once("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ntrue");
+        assert!(healthcheck(&port));
+    }
+
+    #[test]
+    fn test_healthcheck_fails_on_non_200() {
+        let port = serve_once("HTTP/1.1 500 Internal Server Error\r\n\r\n");
+        assert!(!healthcheck(&port));
+    }
+
+    #[test]
+    fn test_healthcheck_fails_when_nothing_listens() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port().to_string();
+        drop(listener);
+        assert!(!healthcheck(&port));
     }
 
     #[test]
@@ -577,6 +724,54 @@ mod tests {
         assert_eq!(mails.len(), 2);
         assert_eq!(mails[0].1, "Subject 2");
         assert_eq!(mails[1].1, "Subject 1");
+    }
+
+    #[tokio::test]
+    async fn test_deleting_mails_broadcasts_delete_events() {
+        let (temp_dir, db_path) = setup_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute("INSERT INTO mails (subject, is_read) VALUES ('a', 0)", [])
+            .unwrap();
+        let mail_id = conn.last_insert_rowid();
+        drop(conn);
+
+        let (sender, mut rx) = broadcast::channel(4);
+        let server = Arc::new(RestServer::with_attachments_dir(
+            db_path,
+            sender,
+            temp_dir.path().join("attachments"),
+        ));
+        for (uri, expected) in [
+            (
+                format!("/api/mails/{mail_id}"),
+                ("delete", serde_json::json!({ "id": mail_id })),
+            ),
+            (
+                "/api/mails".to_string(),
+                ("delete", serde_json::json!({ "id": "all" })),
+            ),
+        ] {
+            let response = Arc::clone(&server)
+                .router()
+                .oneshot(
+                    axum::http::Request::builder()
+                        .method(axum::http::Method::DELETE)
+                        .uri(uri)
+                        .body(axum::body::Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), axum::http::StatusCode::OK);
+            let (name, json) = rx.try_recv().unwrap().to_sse();
+            assert_eq!(
+                (
+                    name,
+                    serde_json::from_str::<serde_json::Value>(&json).unwrap()
+                ),
+                expected
+            );
+        }
     }
 
     async fn get_headers(

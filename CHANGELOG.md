@@ -9,6 +9,9 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - "Mark all as read" button in the inbox and `PATCH /api/mails/read-all`, which marks every mail read and returns how many were unread.
+- `GET /healthz` (answers `true`, as MailDev does) and `server healthcheck`, which the Docker image
+  now runs as its `HEALTHCHECK` every 10 s.
+- SSE events are now typed: `mail` for a new mail, `delete` (`{"id": N}` or `{"id": "all"}`) for a deletion, so every open tab drops deleted mails without a reload.
 - Web: a "Search..." field in the sidebar filters the mail list client-side on subject, sender, recipients and text.
 - "Delete all emails" button in the inbox (second click within 2 s confirms) and
   `DELETE /api/mails`, which empties mails, attachment rows and attachment files.
@@ -17,6 +20,8 @@ All notable changes to this project are documented here. The format follows
 - `GET /api/mails/:id/headers` returns every header of a mail (key/value, repeated and folded
   ones included) read from the stored raw message, and the mail detail has a Headers tab.
 - HTML / Text switch in the mail detail; a button is disabled when the mail has no such part.
+- `GET /api/mails/:id/source` (raw message) and `GET /api/mails/:id/download` (`<id>.eml`,
+  `message/rfc822`), and a "Source (size)" tab with a Download button in the mail detail.
 - Every To and Cc recipient is stored, and Bcc is derived from the SMTP envelope (`RCPT TO`
   absent from the headers); the API returns `to`, `cc` and `bcc`, the list shows « first To +N »
   and the detail shows Cc and Bcc when present. Older mails keep their first To.

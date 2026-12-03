@@ -1,16 +1,16 @@
 use crate::mail_handler::MailinHandler;
-use crate::models::StoredMail;
+use crate::models::MailEvent;
 use mailin_embedded::Server;
 use std::net::TcpListener;
 use tokio::{sync::broadcast, task};
 
 pub struct SmtpServer {
     db_path: String,
-    sender: broadcast::Sender<StoredMail>,
+    sender: broadcast::Sender<MailEvent>,
 }
 
 impl SmtpServer {
-    pub fn new(db_path: String, sender: broadcast::Sender<StoredMail>) -> Self {
+    pub fn new(db_path: String, sender: broadcast::Sender<MailEvent>) -> Self {
         Self { db_path, sender }
     }
 
