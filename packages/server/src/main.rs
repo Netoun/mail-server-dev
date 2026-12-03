@@ -598,6 +598,32 @@ mod tests {
         assert_eq!(&body[..], b"true");
     }
 
+    #[tokio::test]
+    async fn test_config_reports_version_and_ports() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(RestServer::new(db_path, sender));
+        let response = server
+            .router()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/config")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["version"], env!("CARGO_PKG_VERSION"));
+        assert!(json["smtpPort"].is_string());
+        assert!(json["apiPort"].is_string());
+        assert!(json["options"]["staticDir"].is_string());
+    }
+
     /// Serves one canned response on a free port and returns the port.
     fn serve_once(response: &'static str) -> String {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
