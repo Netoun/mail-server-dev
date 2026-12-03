@@ -312,6 +312,65 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn test_delete_all_mails_via_api_removes_rows_and_files() {
+        let (temp_dir, db_path) = setup_test_db();
+        let attachments_dir = temp_dir.path().join("attachments");
+        std::fs::create_dir_all(&attachments_dir).unwrap();
+
+        let conn = Connection::open(&db_path).unwrap();
+        let mut files = Vec::new();
+        for n in 0..2 {
+            conn.execute(
+                "INSERT INTO mails (subject, is_read) VALUES (?, 0)",
+                [format!("Mail {n}")],
+            )
+            .unwrap();
+            let mail_id = conn.last_insert_rowid();
+            let file_name = format!("{mail_id}_0_a.txt");
+            let file_path = attachments_dir.join(&file_name);
+            std::fs::write(&file_path, b"bytes").unwrap();
+            conn.execute(
+                "INSERT INTO attachments (mail_id, filename, content_type, content_disposition, size_bytes, file_url)
+                 VALUES (?, 'a.txt', 'text/plain', 'attachment', 5, ?)",
+                rusqlite::params![mail_id, format!("/attachments/{file_name}")],
+            )
+            .unwrap();
+            files.push(file_path);
+        }
+        // A file no row points to is removed too.
+        let orphan = attachments_dir.join("orphan.bin");
+        std::fs::write(&orphan, b"x").unwrap();
+        drop(conn);
+
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(RestServer::with_attachments_dir(
+            db_path.clone(),
+            sender,
+            attachments_dir.clone(),
+        ));
+        let response = server
+            .router()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(axum::http::Method::DELETE)
+                    .uri("/api/mails")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+
+        let conn = Connection::open(&db_path).unwrap();
+        let count = |table: &str| -> i64 {
+            conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!((count("mails"), count("attachments")), (0, 0));
+        assert!(files.iter().all(|f| !f.exists()) && !orphan.exists());
+    }
+
     #[test]
     fn test_mark_mail_as_read() {
         let (_temp_dir, db_path) = setup_test_db();

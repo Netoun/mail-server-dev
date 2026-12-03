@@ -9,8 +9,9 @@ import {
 } from "./sidebar.css";
 import { MailsList } from "../mails/components/mails-list";
 import { MailList } from "../../types/mail.type";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "preact/hooks";
+import { DeleteAllButton } from "./delete-all-button";
 import { useSidebarStore } from "../../lib/sidebar-store";
 
 export function Sidebar() {
@@ -18,6 +19,11 @@ export function Sidebar() {
   const { data, isLoading, error } = useQuery<MailList>({
     queryKey: ["mails"],
     queryFn: () => fetch("/api/mails").then((res) => res.json()),
+  });
+
+  const deleteAll = useMutation({
+    mutationFn: () => fetch("/api/mails", { method: "DELETE" }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["mails"] }),
   });
 
   const unreadCount = data?.filter((mail) => !mail.is_read).length || 0;
@@ -74,6 +80,7 @@ export function Sidebar() {
             ×
           </button>
         </div>
+        {data && data.length > 0 && <DeleteAllButton onConfirm={() => deleteAll.mutate()} />}
         <div class={sidebarContent}>
           <MailsList data={data} isLoading={isLoading} error={error} />
         </div>
