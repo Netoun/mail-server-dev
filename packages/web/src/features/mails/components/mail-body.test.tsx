@@ -6,6 +6,7 @@ import { MailBody, rewriteDeviceWidth } from "./mail-body";
 
 // Class names are irrelevant here, and vanilla-extract output is not built in the test run.
 vi.mock("./mail-body.css", () => ({
+  frameScroller: "",
   mailFrame: "",
   mailText: "",
   viewButton: "",
@@ -86,6 +87,11 @@ test("the width selector offers the fixed widths and defaults to 100%", () => {
   expect(frame()?.getAttribute("sandbox")).toBe(
     "allow-same-origin allow-popups allow-popups-to-escape-sandbox",
   );
+
+  fireEvent.change(select, { target: { value: "1440" } });
+  expect(frame()?.style.width).toBe("1440px");
+  // No max-width clamp: the frame keeps 1440 px and its wrapper scrolls.
+  expect(frame()?.style.maxWidth).toBe("");
 
   fireEvent.change(select, { target: { value: "375" } });
   expect(frame()?.style.width).toBe("375px");

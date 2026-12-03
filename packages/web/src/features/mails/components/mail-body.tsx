@@ -1,6 +1,13 @@
 import { useRef, useState } from "preact/hooks";
 
-import { mailFrame, mailText, viewButton, viewSwitch, widthSelect } from "./mail-body.css";
+import {
+  frameScroller,
+  mailFrame,
+  mailText,
+  viewButton,
+  viewSwitch,
+  widthSelect,
+} from "./mail-body.css";
 
 export type MailSource = { id: number; text: string; size: number };
 
@@ -100,15 +107,17 @@ export const MailBody = ({ html, text, source }: MailBodyProps) => {
       {view === "source" && source ? (
         <pre class={mailText}>{source.text}</pre>
       ) : view === "html" ? (
-        <iframe
-          ref={frame}
-          class={mailFrame}
-          style={{ width: width === "100%" ? "100%" : `${width}px` }}
-          title="Mail content"
-          sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-          srcdoc={`<base target="_blank">${rewriteDeviceWidth(html)}`}
-          onLoad={fitContent}
-        />
+        <div class={frameScroller}>
+          <iframe
+            ref={frame}
+            class={mailFrame}
+            style={{ width: width === "100%" ? "100%" : `${width}px` }}
+            title="Mail content"
+            sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+            srcdoc={`<base target="_blank">${rewriteDeviceWidth(html)}`}
+            onLoad={fitContent}
+          />
+        </div>
       ) : (
         <pre class={mailText}>{text}</pre>
       )}

@@ -9,7 +9,12 @@ export const mailFrame = style({
   // Mail HTML is written for a white page, whatever the inbox theme.
   backgroundColor: "#ffffff",
   colorScheme: "light",
-  maxWidth: "100%",
+});
+
+// A fixed width wider than the panel scrolls sideways instead of being clamped to it.
+export const frameScroller = style({
+  minWidth: 0,
+  overflowX: "auto",
 });
 
 export const mailText = style({
