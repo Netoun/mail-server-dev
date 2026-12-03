@@ -30,6 +30,17 @@ impl MailinHandler {
         }
     }
 
+    pub fn logger(&self) -> &Logger {
+        &self.logger
+    }
+
+    /// Logs through `logger` instead of the global one.
+    #[cfg(test)]
+    pub fn with_logger(mut self, logger: Logger) -> Self {
+        self.logger = logger;
+        self
+    }
+
     /// Stores attachment files under `dir` instead of `./attachments`.
     pub fn with_attachments_dir(mut self, dir: PathBuf) -> Self {
         self.attachments_dir = dir;

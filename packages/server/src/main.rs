@@ -66,11 +66,7 @@ async fn run_server() {
     // Same as GET /reloadMailsFromDirectory: load the `.eml` files left in `<DATA_DIR>/eml`
     let mut importer = mail_handler::MailinHandler::new(db_path.clone(), sender.clone())
         .with_attachments_dir(attachments_dir.clone());
-    let imported = eml_import::import_dir(&data_dir.join("eml"), &db_path, &mut importer);
-    println!(
-        "Imported {imported} .eml file(s) from {}",
-        data_dir.join("eml").display()
-    );
+    eml_import::import_dir(&data_dir.join("eml"), &db_path, &mut importer);
     let smtp_server = SmtpServer::new(db_path.clone(), attachments_dir, sender.clone());
     let smtp_fut = smtp_server.run();
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
@@ -1001,6 +997,38 @@ Content-ID: <logo@acme>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=
         assert_eq!(reload(&server).await["imported"], 1);
         assert_eq!(reload(&server).await["imported"], 0);
         assert_eq!(mail_count(&db_path), 2);
+    }
+
+    #[test]
+    fn test_eml_import_messages_follow_the_log_level() {
+        let temp_dir = TempDir::new().unwrap();
+        let data_dir = temp_dir.path();
+        let (db_path, attachments_dir) = prepare_data_dir(data_dir);
+        std::fs::create_dir_all(data_dir.join("eml")).unwrap();
+        std::fs::write(data_dir.join("eml/empty.eml"), "").unwrap();
+        let (sender, _) = broadcast::channel(4);
+        let import = |level, name: &str| {
+            std::fs::write(
+                data_dir.join("eml").join(name),
+                SAMPLE_EML.replace("fixture", name),
+            )
+            .unwrap();
+            let (logger, lines) = log::Logger::capturing(level, false);
+            let mut handler = mail_handler::MailinHandler::new(db_path.clone(), sender.clone())
+                .with_attachments_dir(attachments_dir.clone())
+                .with_logger(logger);
+            eml_import::import_dir(&data_dir.join("eml"), &db_path, &mut handler);
+            lines.lock().unwrap().clone()
+        };
+
+        assert!(import(log::Level::Silent, "one.eml").is_empty());
+        let lines = import(log::Level::Normal, "two.eml");
+        assert!(lines.iter().any(|l| l.starts_with("Could not import ")));
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("Imported 1 .eml file(s) from "))
+        );
     }
 
     #[test]
