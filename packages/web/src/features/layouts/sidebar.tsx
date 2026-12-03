@@ -6,11 +6,14 @@ import {
   sidebarHeaderUnreadCount,
   sidebarOverlay,
   sidebarClose,
+  sidebarSearch,
+  sidebarSearchInput,
 } from "./sidebar.css";
 import { MailsList } from "../mails/components/mails-list";
 import { MailList } from "../../types/mail.type";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { filterMails } from "../../utils/filter-mails";
 import { useSidebarStore } from "../../lib/sidebar-store";
 
 export function Sidebar() {
@@ -21,6 +24,9 @@ export function Sidebar() {
   });
 
   const unreadCount = data?.filter((mail) => !mail.is_read).length || 0;
+
+  const [search, setSearch] = useState("");
+  const filtered = useMemo(() => (data ? filterMails(data, search) : data), [data, search]);
 
   const isOpen = useSidebarStore((s) => s.isOpen);
   const closeSidebar = useSidebarStore((s) => s.closeSidebar);
@@ -74,8 +80,23 @@ export function Sidebar() {
             ×
           </button>
         </div>
+        <div class={sidebarSearch}>
+          <input
+            type="search"
+            class={sidebarSearchInput}
+            placeholder="Search..."
+            aria-label="Search mails"
+            value={search}
+            onInput={(e) => setSearch(e.currentTarget.value)}
+          />
+        </div>
         <div class={sidebarContent}>
-          <MailsList data={data} isLoading={isLoading} error={error} />
+          <MailsList
+            data={filtered}
+            isLoading={isLoading}
+            error={error}
+            emptyMessage={search.trim() ? "No mail matches your search." : undefined}
+          />
         </div>
       </aside>
     </>

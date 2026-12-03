@@ -71,8 +71,24 @@ export const sidebarHeaderTitle = style({
   gap: "0.5rem",
 });
 
+export const sidebarSearch = style({
+  padding: "0.5rem 1rem",
+  borderBottom: `1px solid ${vars.color.border}`,
+});
+
+export const sidebarSearchInput = style({
+  width: "100%",
+  boxSizing: "border-box",
+  padding: "0.4rem 0.6rem",
+  border: `1px solid ${vars.color.border}`,
+  borderRadius: 6,
+  background: "transparent",
+  color: "inherit",
+  font: "inherit",
+});
+
 export const sidebarContent = style({
-  maxHeight: "calc(100vh - var(--header-height))",
+  maxHeight: "calc(100vh - var(--header-height) - 3.25rem)",
   overflowY: "auto",
 });
 

@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Web: a "Search..." field in the sidebar filters the mail list client-side on subject, sender, recipients and text.
 - The raw RFC 822 message of every mail is stored (`raw` column, added to existing databases
   on startup; older mails have it empty).
 - HTML / Text switch in the mail detail; a button is disabled when the mail has no such part.
