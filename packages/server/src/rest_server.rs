@@ -430,8 +430,8 @@ impl RestServer {
             .route(
                 "/config",
                 get({
-                    let relay = self.outgoing.is_some();
-                    move || config(relay)
+                    let outgoing_host = self.outgoing.as_ref().map(|o| o.host.clone());
+                    move || config_maildev(outgoing_host.clone())
                 }),
             )
             .route(
@@ -440,7 +440,7 @@ impl RestServer {
                     let this = Arc::clone(&self);
                     move || {
                         let this = Arc::clone(&this);
-                        async move { this.delete_all_mails().await }
+                        async move { this.delete_all_mails().await.map(|()| Json(true)) }
                     }
                 }),
             )
@@ -1011,5 +1011,19 @@ async fn config(relay: bool) -> impl IntoResponse {
         "smtpPort": var("SMTP_PORT", "1025"),
         "apiPort": var("API_PORT", "1080"),
         "options": { "staticDir": var("STATIC_DIR", "/app/public"), "relay": relay },
+    }))
+}
+
+/// `GET /config` as MailDev 2.2.1 answers it.
+async fn config_maildev(outgoing_host: Option<String>) -> impl IntoResponse {
+    let smtp_port = std::env::var("SMTP_PORT")
+        .ok()
+        .and_then(|port| port.parse::<u16>().ok())
+        .unwrap_or(1025);
+    Json(serde_json::json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "smtpPort": smtp_port,
+        "isOutgoingEnabled": outgoing_host.is_some(),
+        "outgoingHost": outgoing_host,
     }))
 }

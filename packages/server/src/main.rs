@@ -802,12 +802,18 @@ mod tests {
         for (maildev, api) in [
             ("/email/2/source", "/api/mails/2/source"),
             ("/email/2/download", "/api/mails/2/download"),
-            ("/config", "/api/config"),
         ] {
             let (status, body) = get(maildev).await;
             assert_eq!(status, axum::http::StatusCode::OK, "{maildev}");
             assert_eq!(body, get(api).await.1, "{maildev}");
         }
+        let (status, body) = get("/config").await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let config = json(&body);
+        assert_eq!(config["version"], env!("CARGO_PKG_VERSION"));
+        assert!(config["smtpPort"].is_u64());
+        assert_eq!(config["isOutgoingEnabled"], false);
+        assert!(config["outgoingHost"].is_null());
         assert_eq!(
             get("/email/99/source").await.0,
             axum::http::StatusCode::NOT_FOUND
@@ -821,8 +827,9 @@ mod tests {
                 .iter()
                 .all(|m| m["read"] == true)
         );
-        let (status, _) = call(axum::http::Method::DELETE, "/email/all").await;
+        let (status, body) = call(axum::http::Method::DELETE, "/email/all").await;
         assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(body, b"true");
         assert_eq!(subjects(&get("/email").await.1), Vec::<String>::new());
     }
 
