@@ -1,5 +1,6 @@
 use crate::mail_handler::MailinHandler;
 use crate::models::MailEvent;
+use crate::relay::{AutoRelay, OutgoingConfig};
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use mailin::response::{AUTH_OK, AUTHENTICATION_REQUIRED, INVALID_CREDENTIALS};
 use mailin::{Action, Handler, Response, SessionBuilder};
@@ -40,6 +41,7 @@ pub struct SmtpServer {
     db_path: String,
     attachments_dir: PathBuf,
     sender: broadcast::Sender<MailEvent>,
+    auto_relay: Option<(AutoRelay, OutgoingConfig)>,
 }
 
 impl SmtpServer {
@@ -52,28 +54,39 @@ impl SmtpServer {
             db_path,
             attachments_dir,
             sender,
+            auto_relay: None,
         }
+    }
+
+    pub fn with_auto_relay(mut self, auto_relay: AutoRelay, outgoing: OutgoingConfig) -> Self {
+        self.auto_relay = Some((auto_relay, outgoing));
+        self
     }
 
     pub async fn run(&self) {
         let db_path = self.db_path.clone();
         let attachments_dir = self.attachments_dir.clone();
         let sender = self.sender.clone();
+        let auto_relay = self.auto_relay.clone();
+        let runtime = tokio::runtime::Handle::current();
         let smtp_port = std::env::var("SMTP_PORT").unwrap_or_else(|_| "1025".to_string());
         task::spawn_blocking(move || {
             let bind_addr = format!("0.0.0.0:{}", smtp_port);
             let listener = TcpListener::bind(&bind_addr).unwrap();
             let logger = crate::log::Logger::global();
             logger.info(format!("SMTP server listening on {bind_addr}"));
+            let mut handler =
+                MailinHandler::new(db_path, sender).with_attachments_dir(attachments_dir);
+            if let Some((auto_relay, outgoing)) = auto_relay {
+                logger.info("Auto-relay enabled");
+                let _guard = runtime.enter();
+                handler = handler.with_auto_relay(auto_relay, outgoing);
+            }
             let credentials = Credentials::from_env();
             if credentials.is_some() {
                 logger.info("SMTP authentication required");
             }
-            serve(
-                listener,
-                MailinHandler::new(db_path, sender).with_attachments_dir(attachments_dir),
-                credentials,
-            );
+            serve(listener, handler, credentials);
         })
         .await
         .unwrap();
