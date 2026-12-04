@@ -1248,17 +1248,21 @@ Content-ID: <logo@acme>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=
         assert!(auto.allows("a@example.com"));
         assert!(!auto.allows("a@blocked.example.com"));
         assert!(auto.allows("OK@blocked.example.com"));
-        // No rule matches: denied; no rules at all: allowed
-        assert!(!auto.allows("a@other.org"));
+        // No rule matches: allowed, as in MailDev
+        assert!(auto.allows("a@other.org"));
         assert!(relay::AutoRelay::default().allows("a@other.org"));
         let target = relay::AutoRelay {
             target: Some("t@example.com".to_string()),
             ..auto.clone()
         };
-        let all = ["a@example.com".to_string(), "b@other.org".to_string()];
+        let all = [
+            "a@example.com".to_string(),
+            "b@blocked.example.com".to_string(),
+        ];
         assert_eq!(auto.recipients(&all), ["a@example.com"]);
         assert_eq!(target.recipients(&all), ["t@example.com"]);
-        assert!(auto.recipients(&["b@other.org".to_string()]).is_empty());
+        let only_denied = ["b@blocked.example.com".to_string()];
+        assert!(auto.recipients(&only_denied).is_empty());
     }
 
     #[test]

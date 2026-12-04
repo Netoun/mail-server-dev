@@ -117,16 +117,13 @@ impl AutoRelay {
         Ok(Some(Self { target, rules }))
     }
 
-    /// Whether the rules let a mail to `address` through: the last matching rule wins, and
-    /// without any rule everything is allowed.
+    /// Whether the rules let a mail to `address` through: the last matching rule wins, and an
+    /// address no rule matches is allowed, as in MailDev.
     pub fn allows(&self, address: &str) -> bool {
-        if self.rules.is_empty() {
-            return true;
-        }
         self.rules
             .iter()
             .rfind(|r| wildcard_match(&r.pattern, address))
-            .is_some_and(|r| r.allow)
+            .is_none_or(|r| r.allow)
     }
 
     /// Addresses to send a mail to, or none when no recipient is allowed: the target address
