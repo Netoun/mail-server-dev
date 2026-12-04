@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `INCOMING_SECURE`, `INCOMING_CERT` and `INCOMING_KEY` serve SMTP over implicit TLS (PEM files), as MailDev's `--incoming-secure`, `--incoming-cert` and `--incoming-key`. STARTTLS is never announced; a missing or unreadable certificate or key stops startup with a clear message.
 - Auto-relay: `AUTO_RELAY` (`true`, or an address to relay every mail to) relays each received mail through the outgoing server, as MailDev's `--auto-relay`; `AUTO_RELAY_RULES` points to a JSON array of `{"allow": pattern}` / `{"deny": pattern}` with `*` wildcards, the last matching rule wins and an address matching none is allowed. An invalid rules file stops the server at startup.
 - `DATA_DIR` sets where `mails.db` and `attachments/` live; `.eml` files in `DATA_DIR/eml/` are imported at startup and by `GET /reloadMailsFromDirectory`, without duplicates.
 - SMTP AUTH (PLAIN and LOGIN, without TLS): `INCOMING_USER` and `INCOMING_PASS` require it with these credentials, as MailDev's `--incoming-user` and `--incoming-pass`. Without them, AUTH is offered and accepts any credentials, and mail without AUTH is still accepted. The SMTP server now runs on `mailin` directly instead of `mailin-embedded`.

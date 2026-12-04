@@ -71,6 +71,8 @@ From another container in the same Compose project, the SMTP host is `mail`, por
 | `AUTO_RELAY`                     | unset         | `true` relays every received mail; an address relays them all to it (needs `OUTGOING_HOST`) |
 | `AUTO_RELAY_RULES`               | unset         | JSON file of `{"allow": pattern}` / `{"deny": pattern}` (`*` wildcard, last match wins)     |
 | `INCOMING_USER`, `INCOMING_PASS` | unset         | SMTP AUTH (PLAIN or LOGIN) required with these; unset, AUTH accepts anything                |
+| `INCOMING_SECURE`                | `false`       | `true` serves SMTP over TLS on connect (needs the two below); STARTTLS is never offered     |
+| `INCOMING_CERT`, `INCOMING_KEY`  | unset         | PEM certificate chain and private key for `INCOMING_SECURE`; unreadable files stop startup  |
 
 Mail is stored in SQLite (`mails.db`) and attachments in `attachments/`, both in `DATA_DIR` (the
 working directory by default, `/app` in the image). Mount a volume there to keep them.

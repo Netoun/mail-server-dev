@@ -4,9 +4,12 @@ use crate::relay::{AutoRelay, OutgoingConfig};
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use mailin::response::{AUTH_OK, AUTHENTICATION_REQUIRED, INVALID_CREDENTIALS};
 use mailin::{Action, Handler, Response, SessionBuilder};
-use std::io::{self, BufRead, BufReader, Write};
-use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
+use rustls::{ServerConfig, ServerConnection, StreamOwned};
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::{sync::broadcast, task};
 
@@ -35,6 +38,41 @@ impl Credentials {
     fn matches(&self, user: &[u8], pass: &[u8]) -> bool {
         self.user.as_bytes() == user && self.pass.as_bytes() == pass
     }
+}
+
+/// TLS on connect (SMTPS), set by `INCOMING_SECURE`, `INCOMING_CERT` and `INCOMING_KEY`.
+/// STARTTLS is never announced, as in MailDev.
+pub fn tls_from_env() -> Result<Option<Arc<ServerConfig>>, String> {
+    let var = |name| std::env::var(name).ok().filter(|v: &String| !v.is_empty());
+    let secure = var("INCOMING_SECURE").is_some_and(|v| matches!(v.as_str(), "true" | "1"));
+    if !secure {
+        return Ok(None);
+    }
+    let cert = var("INCOMING_CERT").ok_or("INCOMING_SECURE needs INCOMING_CERT")?;
+    let key = var("INCOMING_KEY").ok_or("INCOMING_SECURE needs INCOMING_KEY")?;
+    tls_config(Path::new(&cert), Path::new(&key)).map(Some)
+}
+
+/// Builds the TLS server configuration from a PEM certificate chain and a PEM private key.
+pub fn tls_config(cert: &Path, key: &Path) -> Result<Arc<ServerConfig>, String> {
+    let certs = CertificateDer::pem_file_iter(cert)
+        .map_err(|e| format!("cannot read INCOMING_CERT {}: {e}", cert.display()))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("invalid INCOMING_CERT {}: {e}", cert.display()))?;
+    if certs.is_empty() {
+        return Err(format!(
+            "no certificate in INCOMING_CERT {}",
+            cert.display()
+        ));
+    }
+    let key = PrivateKeyDer::from_pem_file(key)
+        .map_err(|e| format!("cannot read INCOMING_KEY {}: {e}", key.display()))?;
+    // ring is the only crypto provider compiled in, so rustls picks it.
+    ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(certs, key)
+        .map(Arc::new)
+        .map_err(|e| format!("INCOMING_CERT and INCOMING_KEY do not match: {e}"))
 }
 
 pub struct SmtpServer {
@@ -69,6 +107,10 @@ impl SmtpServer {
         let sender = self.sender.clone();
         let auto_relay = self.auto_relay.clone();
         let runtime = tokio::runtime::Handle::current();
+        let tls = tls_from_env().unwrap_or_else(|message| {
+            crate::log::Logger::global().error(message);
+            std::process::exit(1);
+        });
         let smtp_port = std::env::var("SMTP_PORT").unwrap_or_else(|_| "1025".to_string());
         task::spawn_blocking(move || {
             let bind_addr = format!("0.0.0.0:{}", smtp_port);
@@ -83,10 +125,13 @@ impl SmtpServer {
                 handler = handler.with_auto_relay(auto_relay, outgoing);
             }
             let credentials = Credentials::from_env();
+            if tls.is_some() {
+                logger.info("SMTP over TLS (implicit)");
+            }
             if credentials.is_some() {
                 logger.info("SMTP authentication required");
             }
-            serve(listener, handler, credentials);
+            serve(listener, handler, credentials, tls);
         })
         .await
         .unwrap();
@@ -102,6 +147,7 @@ pub fn serve<H: Handler + Clone + Send + 'static>(
     listener: TcpListener,
     handler: H,
     credentials: Option<Credentials>,
+    tls: Option<Arc<ServerConfig>>,
 ) {
     let builder = SessionBuilder::new("example.com");
     for stream in listener.incoming() {
@@ -112,34 +158,50 @@ pub fn serve<H: Handler + Clone + Send + 'static>(
                 continue;
             }
         };
-        let (builder, handler, credentials) =
-            (builder.clone(), handler.clone(), credentials.clone());
+        let (builder, handler, credentials, tls) = (
+            builder.clone(),
+            handler.clone(),
+            credentials.clone(),
+            tls.clone(),
+        );
         std::thread::spawn(move || {
             // A client that hangs up or times out only ends its own session.
-            let _ = handle_connection(stream, &builder, handler, credentials.as_ref());
+            let _ = (|| {
+                stream.set_read_timeout(Some(FIVE_MINUTES))?;
+                stream.set_write_timeout(Some(FIVE_MINUTES))?;
+                let peer = stream.peer_addr()?.ip();
+                match tls {
+                    Some(config) => {
+                        let connection = ServerConnection::new(config).map_err(io::Error::other)?;
+                        let stream = StreamOwned::new(connection, stream);
+                        handle_connection(stream, peer, &builder, handler, credentials.as_ref())
+                    }
+                    None => {
+                        handle_connection(stream, peer, &builder, handler, credentials.as_ref())
+                    }
+                }
+            })();
         });
     }
 }
 
-fn handle_connection<H: Handler>(
-    stream: TcpStream,
+fn handle_connection<S: Read + Write, H: Handler>(
+    stream: S,
+    peer: std::net::IpAddr,
     builder: &SessionBuilder,
     handler: H,
     credentials: Option<&Credentials>,
 ) -> io::Result<()> {
-    stream.set_read_timeout(Some(FIVE_MINUTES))?;
-    stream.set_write_timeout(Some(FIVE_MINUTES))?;
-    let mut session = builder.build(stream.peer_addr()?.ip(), handler);
-    let mut reader = BufReader::new(stream.try_clone()?);
-    let mut writer = stream;
+    let mut session = builder.build(peer, handler);
+    let mut conn = BufReader::new(stream);
     let mut authenticated = false;
     let mut in_data = false;
-    write_response(&mut writer, &session.greeting())?;
-    while let Some(line) = read_line(&mut reader)? {
+    write_response(conn.get_mut(), &session.greeting())?;
+    while let Some(line) = read_line(&mut conn)? {
         // Message lines go to mailin untouched, even one that looks like a command.
         if in_data {
             in_data = line != b".\r\n";
-            if !write_response(&mut writer, &session.process(&line))? {
+            if !write_response(conn.get_mut(), &session.process(&line))? {
                 return Ok(());
             }
             continue;
@@ -153,9 +215,9 @@ fn handle_connection<H: Handler>(
             b"AUTH" if authenticated => Response::custom(503, "Already authenticated".into()),
             b"AUTH" => {
                 let mut challenge = |prompt: &str| -> io::Result<Vec<u8>> {
-                    write!(writer, "334 {prompt}\r\n")?;
-                    writer.flush()?;
-                    read_line(&mut reader)?.ok_or_else(|| io::ErrorKind::UnexpectedEof.into())
+                    write!(conn.get_mut(), "334 {prompt}\r\n")?;
+                    conn.get_mut().flush()?;
+                    read_line(&mut conn)?.ok_or_else(|| io::ErrorKind::UnexpectedEof.into())
                 };
                 let response = authenticate(&line[4..], &mut challenge, credentials)?;
                 authenticated = response.code == 235;
@@ -168,14 +230,14 @@ fn handle_connection<H: Handler>(
                 if response.code == 250 {
                     announce_auth(&mut reply);
                 }
-                writer.write_all(&reply)?;
-                writer.flush()?;
+                conn.get_mut().write_all(&reply)?;
+                conn.get_mut().flush()?;
                 continue;
             }
             _ => session.process(&line),
         };
         in_data = response.code == 354;
-        if !write_response(&mut writer, &response)? {
+        if !write_response(conn.get_mut(), &response)? {
             return Ok(());
         }
     }
@@ -260,6 +322,13 @@ mod tests {
 
     /// Starts a server on a free port and returns its address and database path.
     fn start(credentials: Option<Credentials>) -> (SocketAddr, String, tempfile::TempDir) {
+        start_with(credentials, None)
+    }
+
+    fn start_with(
+        credentials: Option<Credentials>,
+        tls: Option<Arc<ServerConfig>>,
+    ) -> (SocketAddr, String, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let db_path = dir.path().join("mails.db").to_string_lossy().to_string();
         init_db(&db_path).unwrap();
@@ -267,7 +336,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let handler = MailinHandler::new(db_path.clone(), sender);
-        std::thread::spawn(move || serve(listener, handler, credentials));
+        std::thread::spawn(move || serve(listener, handler, credentials, tls));
         (addr, db_path, dir)
     }
 
@@ -389,5 +458,114 @@ mod tests {
         let mut client = Client::connect(addr);
         assert!(client.deliver(&[]).starts_with("250"));
         assert_eq!(stored(&db_path), 2);
+    }
+
+    /// A throwaway self-signed certificate for localhost, written as PEM files.
+    fn test_cert(dir: &Path) -> (PathBuf, PathBuf, CertificateDer<'static>) {
+        let cert = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
+        let (cert_path, key_path) = (dir.join("cert.pem"), dir.join("key.pem"));
+        std::fs::write(&cert_path, cert.cert.pem()).unwrap();
+        std::fs::write(&key_path, cert.signing_key.serialize_pem()).unwrap();
+        (cert_path, key_path, cert.cert.der().clone())
+    }
+
+    #[test]
+    fn implicit_tls_receives_a_mail_and_never_announces_starttls() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cert, key, der) = test_cert(dir.path());
+        let config = tls_config(&cert, &key).unwrap();
+        let (addr, db_path, _db) = start_with(None, Some(config));
+
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(der).unwrap();
+        let client_config = Arc::new(
+            rustls::ClientConfig::builder()
+                .with_root_certificates(roots)
+                .with_no_client_auth(),
+        );
+        let connection =
+            rustls::ClientConnection::new(client_config, "localhost".try_into().unwrap()).unwrap();
+        let mut stream = StreamOwned::new(connection, TcpStream::connect(addr).unwrap());
+        let read = |stream: &mut StreamOwned<_, _>| {
+            let mut reply = String::new();
+            loop {
+                let mut line = Vec::new();
+                loop {
+                    let mut byte = [0u8];
+                    stream.read_exact(&mut byte).unwrap();
+                    line.push(byte[0]);
+                    if byte[0] == b'\n' {
+                        break;
+                    }
+                }
+                let line = String::from_utf8(line).unwrap();
+                reply.push_str(&line);
+                if line.as_bytes().get(3) != Some(&b'-') {
+                    return reply;
+                }
+            }
+        };
+        assert!(read(&mut stream).starts_with("220"));
+        let send = |stream: &mut StreamOwned<_, _>, line: &str| {
+            stream.write_all(format!("{line}\r\n").as_bytes()).unwrap();
+            read(stream)
+        };
+        let ehlo = send(&mut stream, "EHLO client.example.com");
+        assert!(ehlo.starts_with("250"));
+        assert!(!ehlo.to_ascii_uppercase().contains("STARTTLS"), "{ehlo}");
+        send(&mut stream, "MAIL FROM:<a@example.com>");
+        send(&mut stream, "RCPT TO:<b@example.com>");
+        send(&mut stream, "DATA");
+        assert!(send(&mut stream, "Subject: hi\r\n\r\nbody\r\n.").starts_with("250"));
+        assert_eq!(stored(&db_path), 1);
+    }
+
+    #[test]
+    fn plain_text_connection_to_a_tls_server_stores_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cert, key, _) = test_cert(dir.path());
+        let (addr, db_path, _db) = start_with(None, Some(tls_config(&cert, &key).unwrap()));
+        let mut stream = TcpStream::connect(addr).unwrap();
+        stream.write_all(b"EHLO a\r\n").unwrap();
+        let mut sink = Vec::new();
+        let _ = stream.read_to_end(&mut sink);
+        assert!(!String::from_utf8_lossy(&sink).contains("250"));
+        assert_eq!(stored(&db_path), 0);
+    }
+
+    #[test]
+    fn tls_config_fails_clearly_without_a_readable_cert_or_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cert, key, _) = test_cert(dir.path());
+        let missing = dir.path().join("missing.pem");
+        let error = |r: Result<Arc<ServerConfig>, String>| r.err().unwrap();
+        assert!(error(tls_config(&missing, &key)).contains("INCOMING_CERT"));
+        assert!(error(tls_config(&cert, &missing)).contains("INCOMING_KEY"));
+        let empty = dir.path().join("empty.pem");
+        std::fs::write(&empty, "").unwrap();
+        assert!(error(tls_config(&empty, &key)).contains("no certificate"));
+        assert!(error(tls_config(&cert, &empty)).contains("INCOMING_KEY"));
+    }
+
+    #[test]
+    fn tls_from_env_is_off_by_default_and_needs_cert_and_key() {
+        // Env is process-wide: this is the only test touching these variables.
+        unsafe {
+            for name in ["INCOMING_SECURE", "INCOMING_CERT", "INCOMING_KEY"] {
+                std::env::remove_var(name);
+            }
+        }
+        assert!(tls_from_env().unwrap().is_none());
+        unsafe { std::env::set_var("INCOMING_SECURE", "true") };
+        assert!(tls_from_env().err().unwrap().contains("INCOMING_CERT"));
+        unsafe { std::env::set_var("INCOMING_CERT", "/nonexistent/cert.pem") };
+        assert!(tls_from_env().err().unwrap().contains("INCOMING_KEY"));
+        unsafe { std::env::set_var("INCOMING_KEY", "/nonexistent/key.pem") };
+        assert!(tls_from_env().err().unwrap().contains("cannot read"));
+        unsafe {
+            for name in ["INCOMING_SECURE", "INCOMING_CERT", "INCOMING_KEY"] {
+                std::env::remove_var(name);
+            }
+        }
     }
 }
