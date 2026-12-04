@@ -20,20 +20,46 @@ use tokio::sync::broadcast;
 fn main() {
     // `server healthcheck` is the Docker HEALTHCHECK: the `scratch` image has no wget.
     if std::env::args().nth(1).as_deref() == Some("healthcheck") {
-        let port = std::env::var("API_PORT").unwrap_or_else(|_| "1080".to_string());
-        std::process::exit(if healthcheck(&port) { 0 } else { 1 });
+        let healthy = if web_disabled_from_env() {
+            // No `/healthz` without the web server: the open SMTP port is the proof.
+            let port = std::env::var("SMTP_PORT").unwrap_or_else(|_| "1025".to_string());
+            tcp_reachable(&listen::probe_host(&listen::smtp_host()), &port)
+        } else {
+            let port = std::env::var("API_PORT").unwrap_or_else(|_| "1080".to_string());
+            healthcheck(&listen::probe_host(&listen::web_host()), &port)
+        };
+        std::process::exit(if healthy { 0 } else { 1 });
     }
     run_server();
 }
 
-/// True when `GET /healthz` on the local HTTP port answers 200.
-fn healthcheck(port: &str) -> bool {
+/// True when `DISABLE_WEB` is `true` or `1`: the SMTP server runs alone, no HTTP port opens.
+fn web_disabled_from_env() -> bool {
+    std::env::var("DISABLE_WEB")
+        .ok()
+        .is_some_and(|v| matches!(v.as_str(), "true" | "1"))
+}
+
+/// Opens a TCP connection to `host:port`, giving up after five seconds.
+fn connect(host: &str, port: &str) -> Option<std::net::TcpStream> {
+    use std::net::ToSocketAddrs;
+    let addr = listen::bind_addr(host, port)
+        .to_socket_addrs()
+        .ok()?
+        .next()?;
+    std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(5)).ok()
+}
+
+/// True when something accepts TCP connections on `port`.
+fn tcp_reachable(host: &str, port: &str) -> bool {
+    connect(host, port).is_some()
+}
+
+/// True when `GET /healthz` on `host:port` answers 200.
+fn healthcheck(host: &str, port: &str) -> bool {
     use std::io::{Read, Write};
     let timeout = Duration::from_secs(5);
-    let Ok(addr) = format!("127.0.0.1:{port}").parse() else {
-        return false;
-    };
-    let Ok(mut stream) = std::net::TcpStream::connect_timeout(&addr, timeout) else {
+    let Some(mut stream) = connect(host, port) else {
         return false;
     };
     let _ = stream.set_read_timeout(Some(timeout));
@@ -63,23 +89,47 @@ async fn run_server() {
     let (db_path, attachments_dir) = prepare_data_dir(&data_dir);
 
     let (sender, _) = broadcast::channel(100);
-    let rest_server =
-        Arc::new(RestServer::new(db_path.clone(), sender.clone()).with_data_dir(&data_dir));
     // Same as GET /reloadMailsFromDirectory: load the `.eml` files left in `<DATA_DIR>/eml`
     let mut importer = mail_handler::MailinHandler::new(db_path.clone(), sender.clone())
         .with_attachments_dir(attachments_dir.clone());
     eml_import::import_dir(&data_dir.join("eml"), &db_path, &mut importer);
-    let smtp_server = SmtpServer::new(db_path.clone(), attachments_dir, sender.clone());
+    let mut smtp_server = SmtpServer::new(db_path.clone(), attachments_dir, sender.clone());
+    match relay::AutoRelay::from_env() {
+        Ok(Some(auto_relay)) => match relay::OutgoingConfig::from_env() {
+            Some(outgoing) => smtp_server = smtp_server.with_auto_relay(auto_relay, outgoing),
+            None => {
+                eprintln!("AUTO_RELAY needs an outgoing server: set OUTGOING_HOST");
+                std::process::exit(1);
+            }
+        },
+        Ok(None) => {}
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    }
     let smtp_fut = smtp_server.run();
-    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let rest_task = tokio::spawn(rest_server.run(async {
-        let _ = stop_rx.await;
-    }));
+    // `DISABLE_WEB` leaves SMTP alone: no listener, so API_PORT stays closed.
+    let rest_task = if web_disabled_from_env() {
+        log::Logger::global().info("Web UI and REST API disabled (DISABLE_WEB)");
+        None
+    } else {
+        let rest_server = Arc::new(RestServer::new(db_path, sender).with_data_dir(&data_dir));
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+        Some((
+            stop_tx,
+            tokio::spawn(rest_server.run(async {
+                let _ = stop_rx.await;
+            })),
+        ))
+    };
     tokio::select! {
         _ = shutdown_signal() => {
-            let _ = stop_tx.send(());
-            // Open SSE streams can hold the graceful shutdown: give it a moment, then leave.
-            let _ = tokio::time::timeout(Duration::from_secs(1), rest_task).await;
+            if let Some((stop_tx, rest_task)) = rest_task {
+                let _ = stop_tx.send(());
+                // Open SSE streams can hold the graceful shutdown: give it a moment, then leave.
+                let _ = tokio::time::timeout(Duration::from_secs(1), rest_task).await;
+            }
         }
         _ = smtp_fut => {}
     }
@@ -613,6 +663,98 @@ mod tests {
         assert_eq!(&body[..], b"true");
     }
 
+    async fn status_with_auth(
+        server: &Arc<RestServer>,
+        uri: &str,
+        authorization: Option<&str>,
+    ) -> (axum::http::StatusCode, Option<String>) {
+        let mut request = axum::http::Request::builder().uri(uri);
+        if let Some(value) = authorization {
+            request = request.header("authorization", value);
+        }
+        let response = Arc::clone(server)
+            .router()
+            .oneshot(request.body(axum::body::Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let challenge = response
+            .headers()
+            .get("www-authenticate")
+            .map(|v| v.to_str().unwrap().to_string());
+        (response.status(), challenge)
+    }
+
+    const WEB_ROUTES: [&str; 5] = [
+        "/",
+        "/api/mails",
+        "/api/config",
+        "/api/events",
+        "/api/attachments/missing.png",
+    ];
+
+    #[tokio::test]
+    async fn test_web_routes_are_open_without_credentials_configured() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(RestServer::new(db_path, sender));
+        for uri in ["/api/mails", "/api/config", "/api/events"] {
+            let (status, challenge) = status_with_auth(&server, uri, None).await;
+            assert_eq!(status, axum::http::StatusCode::OK, "{uri}");
+            assert_eq!(challenge, None, "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn test_web_routes_require_basic_auth_when_configured() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(RestServer::new(db_path, sender).with_web_auth("alice", "secret"));
+        // base64 of "alice:wrong" and "bob:secret"
+        for header in [
+            None,
+            Some("Basic YWxpY2U6d3Jvbmc="),
+            Some("Basic Ym9iOnNlY3JldA=="),
+            Some("Bearer x"),
+        ] {
+            for uri in WEB_ROUTES {
+                let (status, challenge) = status_with_auth(&server, uri, header).await;
+                assert_eq!(
+                    status,
+                    axum::http::StatusCode::UNAUTHORIZED,
+                    "{uri} {header:?}"
+                );
+                assert!(challenge.is_some_and(|c| c.starts_with("Basic")), "{uri}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn test_web_routes_accept_the_right_credentials() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(RestServer::new(db_path, sender).with_web_auth("alice", "secret"));
+        // base64 of "alice:secret"
+        let ok = Some("Basic YWxpY2U6c2VjcmV0");
+        for uri in ["/api/mails", "/api/config", "/api/events"] {
+            let (status, _) = status_with_auth(&server, uri, ok).await;
+            assert_eq!(status, axum::http::StatusCode::OK, "{uri}");
+        }
+        // UI and attachments pass the guard: whatever they answer, it is not 401
+        for uri in ["/", "/api/attachments/missing.png"] {
+            let (status, _) = status_with_auth(&server, uri, ok).await;
+            assert_ne!(status, axum::http::StatusCode::UNAUTHORIZED, "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn test_healthz_stays_open_with_web_auth() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(RestServer::new(db_path, sender).with_web_auth("alice", "secret"));
+        let (status, _) = status_with_auth(&server, "/healthz", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+    }
+
     #[tokio::test]
     async fn test_config_reports_version_and_ports() {
         let (_temp_dir, db_path) = setup_test_db();
@@ -656,13 +798,26 @@ mod tests {
     #[test]
     fn test_healthcheck_succeeds_on_200() {
         let port = serve_once("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ntrue");
-        assert!(healthcheck(&port));
+        assert!(healthcheck("127.0.0.1", &port));
+    }
+
+    #[test]
+    fn test_healthcheck_follows_the_listening_host() {
+        let listener = std::net::TcpListener::bind("[::1]:0").unwrap();
+        let port = listener.local_addr().unwrap().port().to_string();
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0; 512]);
+            stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").unwrap();
+        });
+        assert!(healthcheck(&listen::probe_host("::1"), &port));
     }
 
     #[test]
     fn test_healthcheck_fails_on_non_200() {
         let port = serve_once("HTTP/1.1 500 Internal Server Error\r\n\r\n");
-        assert!(!healthcheck(&port));
+        assert!(!healthcheck("127.0.0.1", &port));
     }
 
     #[test]
@@ -670,7 +825,7 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port().to_string();
         drop(listener);
-        assert!(!healthcheck(&port));
+        assert!(!healthcheck("127.0.0.1", &port));
     }
 
     #[test]
@@ -1220,5 +1375,161 @@ Content-ID: <logo@acme>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=
         assert_eq!(status, axum::http::StatusCode::BAD_REQUEST);
         let status = post_relay(configured, format!("/api/mails/{id}/relay")).await;
         assert_eq!(status, axum::http::StatusCode::BAD_GATEWAY);
+    }
+
+    #[test]
+    fn test_auto_relay_rules_last_matching_rule_wins() {
+        let rules = relay::parse_rules(
+            r#"[{"allow": "*@example.com"}, {"deny": "*@Blocked.example.com"}, {"allow": "ok@blocked.example.com"}]"#,
+        )
+        .unwrap();
+        let auto = relay::AutoRelay {
+            target: None,
+            rules,
+        };
+        assert!(auto.allows("a@example.com"));
+        assert!(!auto.allows("a@blocked.example.com"));
+        assert!(auto.allows("OK@blocked.example.com"));
+        // No rule matches: allowed, as in MailDev
+        assert!(auto.allows("a@other.org"));
+        assert!(relay::AutoRelay::default().allows("a@other.org"));
+        let target = relay::AutoRelay {
+            target: Some("t@example.com".to_string()),
+            ..auto.clone()
+        };
+        let all = [
+            "a@example.com".to_string(),
+            "b@blocked.example.com".to_string(),
+        ];
+        assert_eq!(auto.recipients(&all), ["a@example.com"]);
+        assert_eq!(target.recipients(&all), ["t@example.com"]);
+        let only_denied = ["b@blocked.example.com".to_string()];
+        assert!(auto.recipients(&only_denied).is_empty());
+    }
+
+    #[test]
+    fn test_auto_relay_rejects_an_invalid_rules_file() {
+        for bad in [
+            "not json",
+            r#"{"allow": "*"}"#,
+            r#"["*"]"#,
+            r#"[{"allow": "*", "deny": "*"}]"#,
+            r#"[{"permit": "*"}]"#,
+            r#"[{"allow": 1}]"#,
+        ] {
+            assert!(relay::parse_rules(bad).is_err(), "{bad}");
+        }
+        assert!(relay::parse_rules("[]").unwrap().is_empty());
+        let message = relay::parse_rules(r#"[{"allow": "*"}, {"nope": "*"}]"#).unwrap_err();
+        assert!(message.starts_with("rule 2:"), "{message}");
+
+        let temp_dir = TempDir::new().unwrap();
+        let path = temp_dir.path().join("rules.json");
+        std::fs::write(&path, "oops").unwrap();
+        // SAFETY: no other test reads these variables
+        unsafe {
+            std::env::set_var("AUTO_RELAY", "true");
+            std::env::set_var("AUTO_RELAY_RULES", &path);
+        }
+        let error = relay::AutoRelay::from_env().unwrap_err();
+        assert!(
+            error.contains("AUTO_RELAY_RULES") && error.contains("invalid JSON"),
+            "{error}"
+        );
+        unsafe {
+            std::env::remove_var("AUTO_RELAY");
+            std::env::remove_var("AUTO_RELAY_RULES");
+        }
+    }
+
+    /// Receives one mail by SMTP on a server that auto-relays to `outgoing`.
+    async fn receive_with_auto_relay(
+        auto: relay::AutoRelay,
+        outgoing_port: u16,
+        recipients: &[&str],
+    ) {
+        use std::io::{BufRead, BufReader, Write};
+        let (temp_dir, db_path) = setup_test_db();
+        let (sender, _) = broadcast::channel(4);
+        let handler = mail_handler::MailinHandler::new(db_path, sender)
+            .with_attachments_dir(temp_dir.path().join("a"))
+            .with_auto_relay(auto, outgoing(outgoing_port));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || smtp_server::serve(listener, handler, None, None, Vec::new()));
+        let to = recipients.join(", ");
+        let rcpt: String = recipients
+            .iter()
+            .map(|r| format!("RCPT TO:<{r}>\r\n"))
+            .collect();
+        tokio::task::spawn_blocking(move || {
+            let stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut writer = stream;
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let script = format!(
+                "EHLO test\r\nMAIL FROM:<a@example.com>\r\n{rcpt}DATA\r\nFrom: a@example.com\r\nTo: {to}\r\nSubject: Hi\r\n\r\nBody\r\n.\r\nQUIT\r\n"
+            );
+            writer.write_all(script.as_bytes()).unwrap();
+            let mut all = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                all.push_str(&line);
+                line.clear();
+            }
+            assert!(all.contains("250 Ok") || all.contains("250"), "{all}");
+        })
+        .await
+        .unwrap();
+        drop(temp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_auto_relay_sends_received_mail_and_skips_denied_recipients() {
+        let rules = relay::parse_rules(r#"[{"allow": "*"}, {"deny": "*@blocked.test"}]"#).unwrap();
+        let (port, smtp) = fake_smtp().await;
+        let auto = relay::AutoRelay {
+            target: None,
+            rules: rules.clone(),
+        };
+        receive_with_auto_relay(auto, port, &["b@example.com", "c@blocked.test"]).await;
+        let (envelope, data) = tokio::time::timeout(Duration::from_secs(5), smtp)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            envelope,
+            ["MAIL FROM:<a@example.com>", "RCPT TO:<b@example.com>"]
+        );
+        assert!(data.contains("Subject: Hi\r\n"), "{data}");
+
+        // Given an address, mails go there instead of to their recipients
+        let (port, smtp) = fake_smtp().await;
+        let auto = relay::AutoRelay {
+            target: Some("z@example.com".to_string()),
+            rules: rules.clone(),
+        };
+        receive_with_auto_relay(auto, port, &["b@example.com"]).await;
+        let (envelope, _) = tokio::time::timeout(Duration::from_secs(5), smtp)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            envelope,
+            ["MAIL FROM:<a@example.com>", "RCPT TO:<z@example.com>"]
+        );
+
+        // Every recipient denied: nothing is relayed
+        let (port, smtp) = fake_smtp().await;
+        let auto = relay::AutoRelay {
+            target: None,
+            rules,
+        };
+        receive_with_auto_relay(auto, port, &["c@blocked.test"]).await;
+        assert!(
+            tokio::time::timeout(Duration::from_millis(500), smtp)
+                .await
+                .is_err()
+        );
     }
 }

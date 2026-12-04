@@ -51,32 +51,41 @@ services:
 From another container in the same Compose project, the SMTP host is `mail`, port `1025`.
 
 > [!WARNING]
-> The inbox has no authentication. Anyone who can reach port 1080 can read the captured mail,
-> so publish the ports on `127.0.0.1` as above and never expose them to the internet.
+> The inbox is open unless you set `WEB_USER` and `WEB_PASS` (HTTP Basic auth). Anyone who can
+> reach port 1080 can read the captured mail, so publish the ports on `127.0.0.1` as above and
+> never expose them to the internet.
 
 ## Configuration
 
-| Variable                         | Default       | Purpose                                                                                    |
-| -------------------------------- | ------------- | ------------------------------------------------------------------------------------------ |
-| `SMTP_HOST`                      | `::`          | SMTP listening address (`::` is IPv4 and IPv6; `127.0.0.1` keeps it local)                 |
-| `WEB_HOST`                       | `SMTP_HOST`   | Web inbox and REST API listening address                                                   |
-| `SMTP_PORT`                      | `1025`        | SMTP listening port                                                                        |
-| `API_PORT`                       | `1080`        | Web inbox and REST API port                                                                |
-| `STATIC_DIR`                     | `/app/public` | Directory of the built web UI to serve                                                     |
-| `DATA_DIR`                       | `.`           | Directory holding `mails.db`, `attachments/` and `eml/`                                    |
-| `LOG_LEVEL`                      | `normal`      | `silent` (no output), `normal`, `verbose` (adds one line per received mail)                |
-| `LOG_MAIL_CONTENTS`              | `false`       | `true` logs the JSON of each received mail (never when `silent`)                           |
-| `OUTGOING_HOST`                  | unset         | Outgoing SMTP server for relaying; unset disables the "Relay" buttons                      |
-| `OUTGOING_PORT`                  | `25`          | Outgoing port (`465` when `OUTGOING_SECURE` is true)                                       |
-| `OUTGOING_USER`, `OUTGOING_PASS` | unset         | Credentials of the outgoing server                                                         |
-| `OUTGOING_SECURE`                | `false`       | `true` uses TLS on connect                                                                 |
-| `INCOMING_USER`, `INCOMING_PASS` | unset         | SMTP AUTH (PLAIN or LOGIN) required with these; unset, AUTH accepts anything               |
-| `INCOMING_SECURE`                | `false`       | `true` serves SMTP over TLS on connect (needs the two below); STARTTLS is never offered    |
-| `INCOMING_CERT`, `INCOMING_KEY`  | unset         | PEM certificate chain and private key for `INCOMING_SECURE`; unreadable files stop startup |
-| `HIDE_EXTENSIONS`                | unset         | comma-separated SMTP extensions to leave out of EHLO (`8BITMIME`, `AUTH`); others ignored  |
+| Variable                         | Default       | Purpose                                                                                     |
+| -------------------------------- | ------------- | ------------------------------------------------------------------------------------------- |
+| `SMTP_HOST`                      | `::`          | SMTP listening address (`::` is IPv4 and IPv6; `127.0.0.1` keeps it local)                  |
+| `WEB_HOST`                       | `SMTP_HOST`   | Web inbox and REST API listening address                                                    |
+| `SMTP_PORT`                      | `1025`        | SMTP listening port                                                                         |
+| `API_PORT`                       | `1080`        | Web inbox and REST API port                                                                 |
+| `STATIC_DIR`                     | `/app/public` | Directory of the built web UI to serve                                                      |
+| `DISABLE_WEB`                    | `false`       | `true` runs SMTP only: no web inbox, no REST API, no HTTP port (see below)                  |
+| `DATA_DIR`                       | `.`           | Directory holding `mails.db`, `attachments/` and `eml/`                                     |
+| `LOG_LEVEL`                      | `normal`      | `silent` (no output), `normal`, `verbose` (adds one line per received mail)                 |
+| `LOG_MAIL_CONTENTS`              | `false`       | `true` logs the JSON of each received mail (never when `silent`)                            |
+| `OUTGOING_HOST`                  | unset         | Outgoing SMTP server for relaying; unset disables the "Relay" buttons                       |
+| `OUTGOING_PORT`                  | `25`          | Outgoing port (`465` when `OUTGOING_SECURE` is true)                                        |
+| `OUTGOING_USER`, `OUTGOING_PASS` | unset         | Credentials of the outgoing server                                                          |
+| `OUTGOING_SECURE`                | `false`       | `true` uses TLS on connect                                                                  |
+| `AUTO_RELAY`                     | unset         | `true` relays every received mail; an address relays them all to it (needs `OUTGOING_HOST`) |
+| `AUTO_RELAY_RULES`               | unset         | JSON file of `{"allow": pattern}` / `{"deny": pattern}` (`*` wildcard, last match wins)     |
+| `INCOMING_USER`, `INCOMING_PASS` | unset         | SMTP AUTH (PLAIN or LOGIN) required with these; unset, AUTH accepts anything                |
+| `INCOMING_SECURE`                | `false`       | `true` serves SMTP over TLS on connect (needs the two below); STARTTLS is never offered     |
+| `INCOMING_CERT`, `INCOMING_KEY`  | unset         | PEM certificate chain and private key for `INCOMING_SECURE`; unreadable files stop startup  |
+| `HIDE_EXTENSIONS`                | unset         | comma-separated SMTP extensions to leave out of EHLO (`8BITMIME`, `AUTH`); others ignored   |
+| `WEB_USER`, `WEB_PASS`           | unset         | HTTP Basic auth on the UI, API, events and attachments (not `/healthz`)                     |
 
 Mail is stored in SQLite (`mails.db`) and attachments in `attachments/`, both in `DATA_DIR` (the
 working directory by default, `/app` in the image). Mount a volume there to keep them.
+
+`DISABLE_WEB=true` (or `1`) starts the SMTP server alone, as MailDev's `--disable-web`: no port
+1080 is opened, so the Docker `HEALTHCHECK` checks that SMTP accepts connections instead of
+`GET /healthz`. Useful for unit tests that send mail and only inspect the database.
 
 Every `.eml` file in `DATA_DIR/eml/` is imported at startup, with the same parsing as a mail
 received over SMTP, and `GET /reloadMailsFromDirectory` imports the new ones (answers

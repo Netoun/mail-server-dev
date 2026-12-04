@@ -24,6 +24,15 @@ pub fn bind_addr(host: &str, port: &str) -> String {
     }
 }
 
+/// The address a local probe (the Docker healthcheck) connects to for a listening host: the
+/// wildcards listen everywhere, so loopback reaches them; a precise host is reached on itself.
+pub fn probe_host(host: &str) -> String {
+    match host {
+        "" | "::" | "0.0.0.0" => "127.0.0.1".to_string(),
+        host => host.to_string(),
+    }
+}
+
 /// Binds `host:port`. The default host falls back to `0.0.0.0` where IPv6 is unavailable
 /// (a container without IPv6, for instance); an explicit host never falls back.
 pub fn bind(host: &str, port: &str) -> std::io::Result<TcpListener> {
@@ -47,6 +56,14 @@ mod tests {
         assert_eq!(bind_addr("::", "1025"), "[::]:1025");
         assert_eq!(bind_addr("127.0.0.1", "1025"), "127.0.0.1:1025");
         assert_eq!(bind_addr("localhost", "1080"), "localhost:1080");
+    }
+
+    #[test]
+    fn probe_host_targets_wildcards_on_loopback_only() {
+        assert_eq!(probe_host("::"), "127.0.0.1");
+        assert_eq!(probe_host("0.0.0.0"), "127.0.0.1");
+        assert_eq!(probe_host("::1"), "::1");
+        assert_eq!(probe_host("192.168.1.10"), "192.168.1.10");
     }
 
     #[test]

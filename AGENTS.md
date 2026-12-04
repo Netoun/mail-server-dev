@@ -37,7 +37,8 @@ pre-commit hook runs `vp check --fix` on staged files.
 
 - Run it from `packages/server` (`cargo run`): it writes `mails.db` and `attachments/` in its
   working directory, and `.gitignore` covers them anywhere.
-- Env: `SMTP_PORT` (1025), `API_PORT` (1080), `STATIC_DIR` (`/app/public`, the image path).
+- Env: `SMTP_PORT` (1025), `API_PORT` (1080), `STATIC_DIR` (`/app/public`, the image path),
+  `DISABLE_WEB` (unset; `true` runs SMTP only, no HTTP port, and the healthcheck then checks SMTP).
 - The Vite dev server on :5173 proxies `/api` to `localhost:1080`. On another `API_PORT`, run
   `bun run build:web` and start the server with `STATIC_DIR=../web/dist`.
 - If 1025 or 1080 is taken (often by a running mail-server-dev container), pick other ports and
