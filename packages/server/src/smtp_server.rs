@@ -75,6 +75,17 @@ pub fn tls_config(cert: &Path, key: &Path) -> Result<Arc<ServerConfig>, String> 
         .map_err(|e| format!("INCOMING_CERT and INCOMING_KEY do not match: {e}"))
 }
 
+/// Extension names to leave out of the EHLO reply, set by `HIDE_EXTENSIONS` (comma separated,
+/// case-insensitive). Names the server does not announce are ignored.
+pub fn hidden_extensions_from_env() -> Vec<String> {
+    std::env::var("HIDE_EXTENSIONS")
+        .unwrap_or_default()
+        .split(',')
+        .map(|name| name.trim().to_ascii_uppercase())
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
 pub struct SmtpServer {
     db_path: String,
     attachments_dir: PathBuf,
@@ -131,7 +142,13 @@ impl SmtpServer {
             if credentials.is_some() {
                 logger.info("SMTP authentication required");
             }
-            serve(listener, handler, credentials, tls);
+            serve(
+                listener,
+                handler,
+                credentials,
+                tls,
+                hidden_extensions_from_env(),
+            );
         })
         .await
         .unwrap();
@@ -148,7 +165,9 @@ pub fn serve<H: Handler + Clone + Send + 'static>(
     handler: H,
     credentials: Option<Credentials>,
     tls: Option<Arc<ServerConfig>>,
+    hidden: Vec<String>,
 ) {
+    let hidden = Arc::new(hidden);
     let builder = SessionBuilder::new("example.com");
     for stream in listener.incoming() {
         let stream = match stream {
@@ -158,11 +177,12 @@ pub fn serve<H: Handler + Clone + Send + 'static>(
                 continue;
             }
         };
-        let (builder, handler, credentials, tls) = (
+        let (builder, handler, credentials, tls, hidden) = (
             builder.clone(),
             handler.clone(),
             credentials.clone(),
             tls.clone(),
+            hidden.clone(),
         );
         std::thread::spawn(move || {
             // A client that hangs up or times out only ends its own session.
@@ -174,11 +194,23 @@ pub fn serve<H: Handler + Clone + Send + 'static>(
                     Some(config) => {
                         let connection = ServerConnection::new(config).map_err(io::Error::other)?;
                         let stream = StreamOwned::new(connection, stream);
-                        handle_connection(stream, peer, &builder, handler, credentials.as_ref())
+                        handle_connection(
+                            stream,
+                            peer,
+                            &builder,
+                            handler,
+                            credentials.as_ref(),
+                            &hidden,
+                        )
                     }
-                    None => {
-                        handle_connection(stream, peer, &builder, handler, credentials.as_ref())
-                    }
+                    None => handle_connection(
+                        stream,
+                        peer,
+                        &builder,
+                        handler,
+                        credentials.as_ref(),
+                        &hidden,
+                    ),
                 }
             })();
         });
@@ -191,6 +223,7 @@ fn handle_connection<S: Read + Write, H: Handler>(
     builder: &SessionBuilder,
     handler: H,
     credentials: Option<&Credentials>,
+    hidden: &[String],
 ) -> io::Result<()> {
     let mut session = builder.build(peer, handler);
     let mut conn = BufReader::new(stream);
@@ -229,6 +262,7 @@ fn handle_connection<S: Read + Write, H: Handler>(
                 let mut reply = response.buffer()?;
                 if response.code == 250 {
                     announce_auth(&mut reply);
+                    reply = hide_extensions(&reply, hidden);
                 }
                 conn.get_mut().write_all(&reply)?;
                 conn.get_mut().flush()?;
@@ -267,6 +301,41 @@ fn announce_auth(reply: &mut Vec<u8>) {
         *separator = b'-';
     }
     reply.extend_from_slice(b"250 AUTH PLAIN LOGIN\r\n");
+}
+
+/// Drops the extension lines named in `hidden` from a multiline EHLO reply, keeping the greeting
+/// line and the `250-` / `250 ` separators right.
+fn hide_extensions(reply: &[u8], hidden: &[String]) -> Vec<u8> {
+    if hidden.is_empty() {
+        return reply.to_vec();
+    }
+    let text = String::from_utf8_lossy(reply);
+    let mut lines: Vec<&str> = text
+        .split("\r\n")
+        .filter(|line| !line.is_empty())
+        .enumerate()
+        .filter(|(i, line)| {
+            let keyword = line.get(4..).unwrap_or_default();
+            let keyword = keyword.split_whitespace().next().unwrap_or_default();
+            *i == 0 || !hidden.iter().any(|h| h.eq_ignore_ascii_case(keyword))
+        })
+        .map(|(_, line)| line)
+        .collect();
+    let last = lines.pop().unwrap_or_default();
+    let mut out = String::new();
+    for line in lines {
+        out.push_str(&format!(
+            "{}-{}\r\n",
+            &line[..3],
+            line.get(4..).unwrap_or_default()
+        ));
+    }
+    out.push_str(&format!(
+        "{} {}\r\n",
+        &last[..3],
+        last.get(4..).unwrap_or_default()
+    ));
+    out.into_bytes()
 }
 
 /// Runs an AUTH PLAIN or AUTH LOGIN exchange (RFC 4954). Without `expected` credentials, any
@@ -322,12 +391,13 @@ mod tests {
 
     /// Starts a server on a free port and returns its address and database path.
     fn start(credentials: Option<Credentials>) -> (SocketAddr, String, tempfile::TempDir) {
-        start_with(credentials, None)
+        start_with(credentials, None, vec![])
     }
 
     fn start_with(
         credentials: Option<Credentials>,
         tls: Option<Arc<ServerConfig>>,
+        hidden: Vec<String>,
     ) -> (SocketAddr, String, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let db_path = dir.path().join("mails.db").to_string_lossy().to_string();
@@ -336,7 +406,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let handler = MailinHandler::new(db_path.clone(), sender);
-        std::thread::spawn(move || serve(listener, handler, credentials, tls));
+        std::thread::spawn(move || serve(listener, handler, credentials, tls, hidden));
         (addr, db_path, dir)
     }
 
@@ -410,6 +480,45 @@ mod tests {
     }
 
     #[test]
+    fn ehlo_announces_8bitmime_unless_hidden() {
+        let (addr, _db, _dir) = start(None);
+        let reply = Client::connect(addr).send("EHLO client.example.com");
+        assert!(reply.contains("8BITMIME"), "{reply}");
+
+        let hidden = vec!["8BITMIME".to_string(), "PIPELINING".to_string()];
+        let (addr, db_path, _dir) = start_with(None, None, hidden);
+        let mut client = Client::connect(addr);
+        let reply = client.send("EHLO client.example.com");
+        assert!(!reply.contains("8BITMIME"), "{reply}");
+        assert!(reply.starts_with("250-") && reply.contains("AUTH PLAIN LOGIN"));
+        assert!(reply.ends_with("250 AUTH PLAIN LOGIN\r\n"), "{reply}");
+        assert!(client.send("MAIL FROM:<a@example.com>").starts_with("250"));
+        assert!(client.send("RCPT TO:<b@example.com>").starts_with("250"));
+        assert!(client.send("DATA").starts_with("354"));
+        assert!(
+            client
+                .send("Subject: hi\r\n\r\nbody\r\n.")
+                .starts_with("250")
+        );
+        assert_eq!(stored(&db_path), 1);
+    }
+
+    #[test]
+    fn hide_extensions_keeps_a_valid_multiline_reply() {
+        let reply = b"250-host\r\n250-8BITMIME\r\n250 AUTH PLAIN LOGIN\r\n";
+        let hide = |names: &[&str]| {
+            let names: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+            String::from_utf8(hide_extensions(reply, &names)).unwrap()
+        };
+        assert_eq!(hide(&["8BITMIME"]), "250-host\r\n250 AUTH PLAIN LOGIN\r\n");
+        assert_eq!(hide(&["8BITMIME", "AUTH"]), "250 host\r\n");
+        assert_eq!(
+            hide(&["STARTTLS"]),
+            "250-host\r\n250-8BITMIME\r\n250 AUTH PLAIN LOGIN\r\n"
+        );
+    }
+
+    #[test]
     fn with_credentials_only_an_authenticated_client_can_send() {
         let (addr, db_path, _dir) = start(alice());
 
@@ -474,7 +583,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (cert, key, der) = test_cert(dir.path());
         let config = tls_config(&cert, &key).unwrap();
-        let (addr, db_path, _db) = start_with(None, Some(config));
+        let (addr, db_path, _db) = start_with(None, Some(config), vec![]);
 
         let mut roots = rustls::RootCertStore::empty();
         roots.add(der).unwrap();
@@ -524,7 +633,7 @@ mod tests {
     fn plain_text_connection_to_a_tls_server_stores_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let (cert, key, _) = test_cert(dir.path());
-        let (addr, db_path, _db) = start_with(None, Some(tls_config(&cert, &key).unwrap()));
+        let (addr, db_path, _db) = start_with(None, Some(tls_config(&cert, &key).unwrap()), vec![]);
         let mut stream = TcpStream::connect(addr).unwrap();
         stream.write_all(b"EHLO a\r\n").unwrap();
         let mut sink = Vec::new();

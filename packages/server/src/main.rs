@@ -1314,7 +1314,7 @@ Content-ID: <logo@acme>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=
             .with_auto_relay(auto, outgoing(outgoing_port));
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        std::thread::spawn(move || smtp_server::serve(listener, handler, None, None));
+        std::thread::spawn(move || smtp_server::serve(listener, handler, None, None, Vec::new()));
         let to = recipients.join(", ");
         let rcpt: String = recipients
             .iter()
