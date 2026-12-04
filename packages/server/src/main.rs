@@ -5,6 +5,7 @@ mod listen;
 mod log;
 mod mail_handler;
 mod maildev;
+mod maildev_compat;
 mod models;
 mod relay;
 mod rest_server;
@@ -19,6 +20,7 @@ use std::time::Duration;
 use tokio::sync::broadcast;
 
 fn main() {
+    maildev_compat::apply_from_process();
     // `server healthcheck` is the Docker HEALTHCHECK: the `scratch` image has no wget.
     if std::env::args().nth(1).as_deref() == Some("healthcheck") {
         let healthy = if web_disabled_from_env() {
