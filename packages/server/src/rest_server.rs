@@ -9,9 +9,12 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::{
     Json, Router,
     extract::{Path, Request},
-    response::{Html, IntoResponse},
+    http::{StatusCode, header},
+    middleware::{self, Next},
+    response::{Html, IntoResponse, Response},
     routing::{delete, get, patch, post},
 };
+use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use futures_util::stream::Stream;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
@@ -21,12 +24,63 @@ use tokio::sync::broadcast;
 use tower::service_fn;
 use tower_http::services::ServeDir;
 
+/// Basic auth credentials of the web interface, set by `WEB_USER` and `WEB_PASS`.
+#[derive(Clone)]
+pub struct WebCredentials {
+    user: String,
+    pass: String,
+}
+
+impl WebCredentials {
+    /// Both variables set and non-empty, like MailDev; otherwise the web interface is open.
+    pub fn from_env() -> Option<Self> {
+        let var = |name| std::env::var(name).ok().filter(|v: &String| !v.is_empty());
+        Some(Self {
+            user: var("WEB_USER")?,
+            pass: var("WEB_PASS")?,
+        })
+    }
+
+    /// True when the `Authorization` header value is `Basic` with these credentials.
+    fn accepts(&self, authorization: &str) -> bool {
+        let Some(encoded) = authorization.strip_prefix("Basic ") else {
+            return false;
+        };
+        BASE64
+            .decode(encoded.trim())
+            .is_ok_and(|decoded| decoded == format!("{}:{}", self.user, self.pass).as_bytes())
+    }
+}
+
+/// Rejects with 401 and a Basic challenge every request without the right credentials.
+async fn require_basic_auth(
+    credentials: Arc<WebCredentials>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let authorized = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| credentials.accepts(value));
+    if authorized {
+        next.run(request).await
+    } else {
+        (
+            StatusCode::UNAUTHORIZED,
+            [(header::WWW_AUTHENTICATE, "Basic realm=\"mail-server-dev\"")],
+        )
+            .into_response()
+    }
+}
+
 pub struct RestServer {
     db_path: String,
     sender: broadcast::Sender<MailEvent>,
     attachments_dir: PathBuf,
     eml_dir: PathBuf,
     outgoing: Option<OutgoingConfig>,
+    web_auth: Option<WebCredentials>,
 }
 
 impl RestServer {
@@ -37,6 +91,7 @@ impl RestServer {
             attachments_dir: PathBuf::from("./attachments"),
             eml_dir: PathBuf::from("./eml"),
             outgoing: OutgoingConfig::from_env(),
+            web_auth: WebCredentials::from_env(),
         }
     }
 
@@ -59,7 +114,17 @@ impl RestServer {
             attachments_dir,
             eml_dir: PathBuf::from("./eml"),
             outgoing: None,
+            web_auth: None,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_web_auth(mut self, user: &str, pass: &str) -> Self {
+        self.web_auth = Some(WebCredentials {
+            user: user.to_string(),
+            pass: pass.to_string(),
+        });
+        self
     }
 
     #[cfg(test)]
@@ -94,8 +159,8 @@ impl RestServer {
                 Ok::<_, Infallible>(spa_fallback().await.into_response())
             }));
 
-        Router::new()
-            .route("/healthz", get(healthz))
+        let web_auth = self.web_auth.clone().map(Arc::new);
+        let protected = Router::new()
             .route(
                 "/api/config",
                 get({
@@ -221,7 +286,17 @@ impl RestServer {
                 }),
             )
             .nest_service("/api/attachments", ServeDir::new(&self.attachments_dir))
-            .nest_service("/", static_files)
+            .nest_service("/", static_files);
+        let protected = match web_auth {
+            Some(credentials) => protected.layer(middleware::from_fn(move |request, next| {
+                require_basic_auth(Arc::clone(&credentials), request, next)
+            })),
+            None => protected,
+        };
+        // Left open so the Docker HEALTHCHECK needs no credentials.
+        Router::new()
+            .route("/healthz", get(healthz))
+            .merge(protected)
     }
 
     /// Imports the `.eml` files of the import directory that are not stored yet.
