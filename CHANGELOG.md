@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- MailDev routes `DELETE /email/all`, `PATCH /email/read-all`, `GET /email/:id/source`, `GET /email/:id/download` and `GET /config`, next to the `/api/` ones.
+
 ### Added
 
 - MailDev configuration aliases: `MAILDEV_*` variables (`MAILDEV_SMTP_PORT`, `MAILDEV_WEB_PORT`, ...) and CLI flags (`--smtp`, `--web`, `--ip`, `--web-ip`, `--base-pathname`, ...) set the matching options; the server's own variables keep priority, options without an equivalent are ignored with a warning. The Docker image no longer pins `API_PORT` and `SMTP_PORT`, uses an `ENTRYPOINT` so flags can be passed to `docker run`, and its healthcheck follows them.
