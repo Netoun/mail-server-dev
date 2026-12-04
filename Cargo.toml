@@ -2,5 +2,10 @@
 resolver = "3"
 members = ["packages/server"]
 
+# Size over speed: a local mail sink is I/O-bound, and image weight is a selling point.
+# No `panic = "abort"`: a panic while parsing one mail must not kill the whole server.
 [profile.release]
 strip = true
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
