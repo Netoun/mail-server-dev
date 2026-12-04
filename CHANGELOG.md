@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - HTTP Basic auth on the web interface: `WEB_USER` and `WEB_PASS` protect the UI, the API, the event stream and the attachments (401 with `WWW-Authenticate: Basic` otherwise), as MailDev's `--web-user` and `--web-pass`. `/healthz` stays open for the Docker HEALTHCHECK. Without them nothing changes.
+- `HIDE_EXTENSIONS` (comma separated, e.g. `8BITMIME,AUTH`) removes these extensions from the SMTP EHLO reply, as MailDev's `--hide-extensions`; names the server does not announce, such as `STARTTLS` or `PIPELINING`, are ignored.
 - `INCOMING_SECURE`, `INCOMING_CERT` and `INCOMING_KEY` serve SMTP over implicit TLS (PEM files), as MailDev's `--incoming-secure`, `--incoming-cert` and `--incoming-key`. STARTTLS is never announced; a missing or unreadable certificate or key stops startup with a clear message.
 - `DATA_DIR` sets where `mails.db` and `attachments/` live; `.eml` files in `DATA_DIR/eml/` are imported at startup and by `GET /reloadMailsFromDirectory`, without duplicates.
 - SMTP AUTH (PLAIN and LOGIN, without TLS): `INCOMING_USER` and `INCOMING_PASS` require it with these credentials, as MailDev's `--incoming-user` and `--incoming-pass`. Without them, AUTH is offered and accepts any credentials, and mail without AUTH is still accepted. The SMTP server now runs on `mailin` directly instead of `mailin-embedded`.

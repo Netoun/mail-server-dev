@@ -347,7 +347,13 @@ mod tests {
         std::thread::spawn({
             let db_path = db_path.clone();
             move || {
-                crate::smtp_server::serve(listener, MailinHandler::new(db_path, sender), None, None)
+                crate::smtp_server::serve(
+                    listener,
+                    MailinHandler::new(db_path, sender),
+                    None,
+                    None,
+                    vec![],
+                )
             }
         });
 

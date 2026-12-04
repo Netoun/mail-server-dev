@@ -73,6 +73,7 @@ From another container in the same Compose project, the SMTP host is `mail`, por
 | `INCOMING_SECURE`                | `false`       | `true` serves SMTP over TLS on connect (needs the two below); STARTTLS is never offered    |
 | `INCOMING_CERT`, `INCOMING_KEY`  | unset         | PEM certificate chain and private key for `INCOMING_SECURE`; unreadable files stop startup |
 | `WEB_USER`, `WEB_PASS`           | unset         | HTTP Basic auth on the UI, API, events and attachments (not `/healthz`)                    |
+| `HIDE_EXTENSIONS`                | unset         | comma-separated SMTP extensions to leave out of EHLO (`8BITMIME`, `AUTH`); others ignored  |
 
 Mail is stored in SQLite (`mails.db`) and attachments in `attachments/`, both in `DATA_DIR` (the
 working directory by default, `/app` in the image). Mount a volume there to keep them.
