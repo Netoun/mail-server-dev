@@ -59,6 +59,8 @@ From another container in the same Compose project, the SMTP host is `mail`, por
 
 | Variable                         | Default       | Purpose                                                                                     |
 | -------------------------------- | ------------- | ------------------------------------------------------------------------------------------- |
+| `SMTP_HOST`                      | `::`          | SMTP listening address (`::` is IPv4 and IPv6; `127.0.0.1` keeps it local)                  |
+| `WEB_HOST`                       | `SMTP_HOST`   | Web inbox and REST API listening address                                                    |
 | `SMTP_PORT`                      | `1025`        | SMTP listening port                                                                         |
 | `API_PORT`                       | `1080`        | Web inbox and REST API port                                                                 |
 | `STATIC_DIR`                     | `/app/public` | Directory of the built web UI to serve                                                      |
@@ -77,6 +79,8 @@ From another container in the same Compose project, the SMTP host is `mail`, por
 | `INCOMING_CERT`, `INCOMING_KEY`  | unset         | PEM certificate chain and private key for `INCOMING_SECURE`; unreadable files stop startup  |
 | `HIDE_EXTENSIONS`                | unset         | comma-separated SMTP extensions to leave out of EHLO (`8BITMIME`, `AUTH`); others ignored   |
 | `BASE_PATHNAME`                  | unset         | Prefix (`/mail`) under which the UI, API, events, attachments and `/healthz` are served     |
+| `HTTPS`                          | `false`       | `true` serves the web interface and API over HTTPS (needs the two below)                    |
+| `HTTPS_CERT`, `HTTPS_KEY`        | unset         | PEM certificate chain and private key for `HTTPS`; unreadable files stop startup            |
 | `WEB_USER`, `WEB_PASS`           | unset         | HTTP Basic auth on the UI, API, events and attachments (not `/healthz`)                     |
 
 Mail is stored in SQLite (`mails.db`) and attachments in `attachments/`, both in `DATA_DIR` (the
