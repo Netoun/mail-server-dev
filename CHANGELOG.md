@@ -6,13 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-- MailDev routes `DELETE /email/all`, `PATCH /email/read-all`, `GET /email/:id/source`, `GET /email/:id/download` and `GET /config`, next to the `/api/` ones.
+## [0.3.0] - 2026-12-04
 
 ### Added
 
 - MailDev configuration aliases: `MAILDEV_*` variables (`MAILDEV_SMTP_PORT`, `MAILDEV_WEB_PORT`, ...) and CLI flags (`--smtp`, `--web`, `--ip`, `--web-ip`, `--base-pathname`, ...) set the matching options; the server's own variables keep priority, options without an equivalent are ignored with a warning. The Docker image no longer pins `API_PORT` and `SMTP_PORT`, uses an `ENTRYPOINT` so flags can be passed to `docker run`, and its healthcheck follows them.
 - `BASE_PATHNAME` (for example `/mail`) serves the UI, the API, the event stream, the attachments and `/healthz` under that prefix, as MailDev's `--base-pathname`; routes outside it answer 404 and the web UI uses only relative URLs. Unset, nothing changes.
 - MailDev 2.2.1 routes `GET /email`, `GET /email/:id`, `GET /email/:id/html`, `GET /email/:id/attachment/:filename` and `DELETE /email/:id`, plus `skip` and `?field=value` filters (`subject=...`, `headers.x-tag=...`) on them and on `/api/mails`.
+- MailDev routes `DELETE /email/all`, `PATCH /email/read-all`, `GET /email/:id/source`, `GET /email/:id/download` and `GET /config`, next to the `/api/` ones.
 - HTTPS for the web interface: `HTTPS=true` with `HTTPS_CERT` and `HTTPS_KEY` (PEM files) serves the UI, API and event stream over TLS, as MailDev's `--https`, `--https-cert` and `--https-key`; a missing or unreadable file stops startup with a clear message. Without them it stays HTTP.
 - `SMTP_HOST` and `WEB_HOST` (default `SMTP_HOST`) set the listening addresses, as MailDev's `--ip` and `--web-ip`; the default is now `::` (IPv4 and IPv6) instead of `0.0.0.0`, falling back to `0.0.0.0` where IPv6 is unavailable.
 - `DISABLE_WEB` (`true` or `1`) starts the SMTP server alone, as MailDev's `--disable-web`: no web inbox, no REST API and no HTTP port; the Docker `HEALTHCHECK` then checks that SMTP accepts connections instead of `GET /healthz`.
@@ -45,18 +46,12 @@ All notable changes to this project are documented here. The format follows
 - Every To and Cc recipient is stored, and Bcc is derived from the SMTP envelope (`RCPT TO`
   absent from the headers); the API returns `to`, `cc` and `bcc`, the list shows « first To +N »
   and the detail shows Cc and Bcc when present. Older mails keep their first To.
-
 - MIT `LICENSE` file, package metadata and community files (contributing guide, code of
   conduct, security policy, issue and pull request templates).
 - Images are also published to `ghcr.io/netoun/mail-server-dev`, and every push to `main`
   publishes an `edge` tag.
 - Neutral sample emails (`packages/examples`): welcome, sign-in link, and an invoice with CSV
   and JSON attachments.
-
-### Fixed
-
-- The server stops cleanly on SIGTERM and SIGINT (exit code 0), so `docker stop` no longer waits
-  for the 10 s SIGKILL.
 
 ### Changed
 
@@ -71,6 +66,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The server stops cleanly on SIGTERM and SIGINT (exit code 0), so `docker stop` no longer waits
+  for the 10 s SIGKILL.
 - Deleting a mail removes its attachment rows and the attachment files from `attachments/`;
   before, the files stayed on disk and accumulated.
 - Text and HTML attachments are stored under their file name; before, they took their body as
@@ -101,6 +98,7 @@ All notable changes to this project are documented here. The format follows
 - Attachments stored on disk and served by the API.
 - Multi-arch Docker image (`linux/amd64`, `linux/arm64`).
 
-[Unreleased]: https://github.com/Netoun/mail-server-dev/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Netoun/mail-server-dev/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Netoun/mail-server-dev/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Netoun/mail-server-dev/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Netoun/mail-server-dev/releases/tag/v0.1.0
