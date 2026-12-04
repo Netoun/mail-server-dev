@@ -1,6 +1,7 @@
 mod db;
 mod eml_import;
 mod headers;
+mod listen;
 mod log;
 mod mail_handler;
 mod models;
@@ -19,31 +20,137 @@ use tokio::sync::broadcast;
 fn main() {
     // `server healthcheck` is the Docker HEALTHCHECK: the `scratch` image has no wget.
     if std::env::args().nth(1).as_deref() == Some("healthcheck") {
-        let port = std::env::var("API_PORT").unwrap_or_else(|_| "1080".to_string());
-        std::process::exit(if healthcheck(&port) { 0 } else { 1 });
+        let healthy = if web_disabled_from_env() {
+            // No `/healthz` without the web server: the open SMTP port is the proof.
+            let port = std::env::var("SMTP_PORT").unwrap_or_else(|_| "1025".to_string());
+            tcp_reachable(&listen::probe_host(&listen::smtp_host()), &port)
+        } else {
+            let port = std::env::var("API_PORT").unwrap_or_else(|_| "1080".to_string());
+            healthcheck(
+                &listen::probe_host(&listen::web_host()),
+                &port,
+                https_enabled(),
+            )
+        };
+        std::process::exit(if healthy { 0 } else { 1 });
     }
     run_server();
 }
 
-/// True when `GET /healthz` on the local HTTP port answers 200.
-fn healthcheck(port: &str) -> bool {
+/// True when `DISABLE_WEB` is `true` or `1`: the SMTP server runs alone, no HTTP port opens.
+fn web_disabled_from_env() -> bool {
+    std::env::var("DISABLE_WEB")
+        .ok()
+        .is_some_and(|v| matches!(v.as_str(), "true" | "1"))
+}
+
+/// Opens a TCP connection to `host:port`, giving up after five seconds.
+fn connect(host: &str, port: &str) -> Option<std::net::TcpStream> {
+    use std::net::ToSocketAddrs;
+    let addr = listen::bind_addr(host, port)
+        .to_socket_addrs()
+        .ok()?
+        .next()?;
+    std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(5)).ok()
+}
+
+/// True when something accepts TCP connections on `port`.
+fn tcp_reachable(host: &str, port: &str) -> bool {
+    connect(host, port).is_some()
+}
+
+/// True when `HTTPS` is `true` or `1`: the web port speaks TLS.
+fn https_enabled() -> bool {
+    std::env::var("HTTPS")
+        .ok()
+        .is_some_and(|v| matches!(v.as_str(), "true" | "1"))
+}
+
+/// Accepts any certificate: the healthcheck only asks the local server whether it is alive.
+#[derive(Debug)]
+struct AnyCertificate(rustls::crypto::CryptoProvider);
+
+impl rustls::client::danger::ServerCertVerifier for AnyCertificate {
+    fn verify_server_cert(
+        &self,
+        _: &rustls::pki_types::CertificateDer<'_>,
+        _: &[rustls::pki_types::CertificateDer<'_>],
+        _: &rustls::pki_types::ServerName<'_>,
+        _: &[u8],
+        _: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        Ok(rustls::client::danger::ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(
+            message,
+            cert,
+            dss,
+            &self.0.signature_verification_algorithms,
+        )
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &self.0.signature_verification_algorithms,
+        )
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.0.signature_verification_algorithms.supported_schemes()
+    }
+}
+
+/// True when `GET /healthz` on `host:port` answers 200, over TLS when `tls` is set.
+fn healthcheck(host: &str, port: &str, tls: bool) -> bool {
     use std::io::{Read, Write};
     let timeout = Duration::from_secs(5);
-    let Ok(addr) = format!("127.0.0.1:{port}").parse() else {
+    let Some(mut tcp) = connect(host, port) else {
         return false;
     };
-    let Ok(mut stream) = std::net::TcpStream::connect_timeout(&addr, timeout) else {
-        return false;
-    };
-    let _ = stream.set_read_timeout(Some(timeout));
+    let _ = tcp.set_read_timeout(Some(timeout));
     let request = "GET /healthz HTTP/1.0\r\nHost: localhost\r\n\r\n";
     let mut response = String::new();
-    stream.write_all(request.as_bytes()).is_ok()
-        && stream.read_to_string(&mut response).is_ok()
-        && response
-            .lines()
-            .next()
-            .is_some_and(|status| status.split_whitespace().nth(1) == Some("200"))
+    let read = if tls {
+        // Only the signature algorithms are needed here, not post-quantum key exchange.
+        #[allow(deprecated)]
+        let provider = rustls::crypto::ring::default_provider();
+        let config = rustls::ClientConfig::builder()
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(AnyCertificate(provider)))
+            .with_no_client_auth();
+        let Ok(connection) =
+            rustls::ClientConnection::new(Arc::new(config), "localhost".try_into().unwrap())
+        else {
+            return false;
+        };
+        let mut stream = rustls::StreamOwned::new(connection, tcp);
+        stream.write_all(request.as_bytes()).is_ok() && {
+            // The server closes without close_notify: keep what was read before the error.
+            let _ = stream.read_to_string(&mut response);
+            true
+        }
+    } else {
+        tcp.write_all(request.as_bytes()).is_ok() && tcp.read_to_string(&mut response).is_ok()
+    };
+    read && response
+        .lines()
+        .next()
+        .is_some_and(|status| status.split_whitespace().nth(1) == Some("200"))
 }
 
 /// Creates `mails.db` and `attachments/` under `data_dir`; returns the database path and the
@@ -62,16 +169,6 @@ async fn run_server() {
     let (db_path, attachments_dir) = prepare_data_dir(&data_dir);
 
     let (sender, _) = broadcast::channel(100);
-    let mut rest_server = RestServer::new(db_path.clone(), sender.clone()).with_data_dir(&data_dir);
-    match rest_server::https_from_env() {
-        Ok(Some(config)) => rest_server = rest_server.with_tls(config),
-        Ok(None) => {}
-        Err(e) => {
-            eprintln!("{e}");
-            std::process::exit(1);
-        }
-    }
-    let rest_server = Arc::new(rest_server);
     // Same as GET /reloadMailsFromDirectory: load the `.eml` files left in `<DATA_DIR>/eml`
     let mut importer = mail_handler::MailinHandler::new(db_path.clone(), sender.clone())
         .with_attachments_dir(attachments_dir.clone());
@@ -92,15 +189,36 @@ async fn run_server() {
         }
     }
     let smtp_fut = smtp_server.run();
-    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let rest_task = tokio::spawn(rest_server.run(async {
-        let _ = stop_rx.await;
-    }));
+    // `DISABLE_WEB` leaves SMTP alone: no listener, so API_PORT stays closed.
+    let rest_task = if web_disabled_from_env() {
+        log::Logger::global().info("Web UI and REST API disabled (DISABLE_WEB)");
+        None
+    } else {
+        let mut rest_server = RestServer::new(db_path, sender).with_data_dir(&data_dir);
+        match rest_server::https_from_env() {
+            Ok(Some(config)) => rest_server = rest_server.with_tls(config),
+            Ok(None) => {}
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        let rest_server = Arc::new(rest_server);
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+        Some((
+            stop_tx,
+            tokio::spawn(rest_server.run(async {
+                let _ = stop_rx.await;
+            })),
+        ))
+    };
     tokio::select! {
         _ = shutdown_signal() => {
-            let _ = stop_tx.send(());
-            // Open SSE streams can hold the graceful shutdown: give it a moment, then leave.
-            let _ = tokio::time::timeout(Duration::from_secs(1), rest_task).await;
+            if let Some((stop_tx, rest_task)) = rest_task {
+                let _ = stop_tx.send(());
+                // Open SSE streams can hold the graceful shutdown: give it a moment, then leave.
+                let _ = tokio::time::timeout(Duration::from_secs(1), rest_task).await;
+            }
         }
         _ = smtp_fut => {}
     }
@@ -769,13 +887,26 @@ mod tests {
     #[test]
     fn test_healthcheck_succeeds_on_200() {
         let port = serve_once("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ntrue");
-        assert!(healthcheck(&port));
+        assert!(healthcheck("127.0.0.1", &port, false));
+    }
+
+    #[test]
+    fn test_healthcheck_follows_the_listening_host() {
+        let listener = std::net::TcpListener::bind("[::1]:0").unwrap();
+        let port = listener.local_addr().unwrap().port().to_string();
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0; 512]);
+            stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").unwrap();
+        });
+        assert!(healthcheck(&listen::probe_host("::1"), &port, false));
     }
 
     #[test]
     fn test_healthcheck_fails_on_non_200() {
         let port = serve_once("HTTP/1.1 500 Internal Server Error\r\n\r\n");
-        assert!(!healthcheck(&port));
+        assert!(!healthcheck("127.0.0.1", &port, false));
     }
 
     #[test]
@@ -783,7 +914,7 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port().to_string();
         drop(listener);
-        assert!(!healthcheck(&port));
+        assert!(!healthcheck("127.0.0.1", &port, false));
     }
 
     #[test]
@@ -1539,6 +1670,14 @@ Content-ID: <logo@acme>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=
         let mut response = String::new();
         let _ = tls.read_to_string(&mut response).await;
         assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+
+        // `server healthcheck` with HTTPS on: TLS request, certificate not verified
+        let port = port.to_string();
+        assert!(
+            tokio::task::spawn_blocking(move || healthcheck("127.0.0.1", &port, true))
+                .await
+                .unwrap()
+        );
     }
 
     #[test]

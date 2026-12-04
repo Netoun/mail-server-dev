@@ -59,9 +59,12 @@ From another container in the same Compose project, the SMTP host is `mail`, por
 
 | Variable                         | Default       | Purpose                                                                                     |
 | -------------------------------- | ------------- | ------------------------------------------------------------------------------------------- |
+| `SMTP_HOST`                      | `::`          | SMTP listening address (`::` is IPv4 and IPv6; `127.0.0.1` keeps it local)                  |
+| `WEB_HOST`                       | `SMTP_HOST`   | Web inbox and REST API listening address                                                    |
 | `SMTP_PORT`                      | `1025`        | SMTP listening port                                                                         |
 | `API_PORT`                       | `1080`        | Web inbox and REST API port                                                                 |
 | `STATIC_DIR`                     | `/app/public` | Directory of the built web UI to serve                                                      |
+| `DISABLE_WEB`                    | `false`       | `true` runs SMTP only: no web inbox, no REST API, no HTTP port (see below)                  |
 | `DATA_DIR`                       | `.`           | Directory holding `mails.db`, `attachments/` and `eml/`                                     |
 | `LOG_LEVEL`                      | `normal`      | `silent` (no output), `normal`, `verbose` (adds one line per received mail)                 |
 | `LOG_MAIL_CONTENTS`              | `false`       | `true` logs the JSON of each received mail (never when `silent`)                            |
@@ -81,6 +84,10 @@ From another container in the same Compose project, the SMTP host is `mail`, por
 
 Mail is stored in SQLite (`mails.db`) and attachments in `attachments/`, both in `DATA_DIR` (the
 working directory by default, `/app` in the image). Mount a volume there to keep them.
+
+`DISABLE_WEB=true` (or `1`) starts the SMTP server alone, as MailDev's `--disable-web`: no port
+1080 is opened, so the Docker `HEALTHCHECK` checks that SMTP accepts connections instead of
+`GET /healthz`. Useful for unit tests that send mail and only inspect the database.
 
 Every `.eml` file in `DATA_DIR/eml/` is imported at startup, with the same parsing as a mail
 received over SMTP, and `GET /reloadMailsFromDirectory` imports the new ones (answers
