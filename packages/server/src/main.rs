@@ -19,20 +19,42 @@ use tokio::sync::broadcast;
 fn main() {
     // `server healthcheck` is the Docker HEALTHCHECK: the `scratch` image has no wget.
     if std::env::args().nth(1).as_deref() == Some("healthcheck") {
-        let port = std::env::var("API_PORT").unwrap_or_else(|_| "1080".to_string());
-        std::process::exit(if healthcheck(&port) { 0 } else { 1 });
+        let healthy = if web_disabled_from_env() {
+            // No `/healthz` without the web server: the open SMTP port is the proof.
+            let port = std::env::var("SMTP_PORT").unwrap_or_else(|_| "1025".to_string());
+            tcp_reachable(&port)
+        } else {
+            let port = std::env::var("API_PORT").unwrap_or_else(|_| "1080".to_string());
+            healthcheck(&port)
+        };
+        std::process::exit(if healthy { 0 } else { 1 });
     }
     run_server();
+}
+
+/// True when `DISABLE_WEB` is `true` or `1`: the SMTP server runs alone, no HTTP port opens.
+fn web_disabled_from_env() -> bool {
+    std::env::var("DISABLE_WEB")
+        .ok()
+        .is_some_and(|v| matches!(v.as_str(), "true" | "1"))
+}
+
+/// Opens a TCP connection to `127.0.0.1:port`, giving up after five seconds.
+fn connect(port: &str) -> Option<std::net::TcpStream> {
+    let addr = format!("127.0.0.1:{port}").parse().ok()?;
+    std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(5)).ok()
+}
+
+/// True when something accepts TCP connections on `port`.
+fn tcp_reachable(port: &str) -> bool {
+    connect(port).is_some()
 }
 
 /// True when `GET /healthz` on the local HTTP port answers 200.
 fn healthcheck(port: &str) -> bool {
     use std::io::{Read, Write};
     let timeout = Duration::from_secs(5);
-    let Ok(addr) = format!("127.0.0.1:{port}").parse() else {
-        return false;
-    };
-    let Ok(mut stream) = std::net::TcpStream::connect_timeout(&addr, timeout) else {
+    let Some(mut stream) = connect(port) else {
         return false;
     };
     let _ = stream.set_read_timeout(Some(timeout));
@@ -62,8 +84,6 @@ async fn run_server() {
     let (db_path, attachments_dir) = prepare_data_dir(&data_dir);
 
     let (sender, _) = broadcast::channel(100);
-    let rest_server =
-        Arc::new(RestServer::new(db_path.clone(), sender.clone()).with_data_dir(&data_dir));
     // Same as GET /reloadMailsFromDirectory: load the `.eml` files left in `<DATA_DIR>/eml`
     let mut importer = mail_handler::MailinHandler::new(db_path.clone(), sender.clone())
         .with_attachments_dir(attachments_dir.clone());
@@ -84,15 +104,27 @@ async fn run_server() {
         }
     }
     let smtp_fut = smtp_server.run();
-    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let rest_task = tokio::spawn(rest_server.run(async {
-        let _ = stop_rx.await;
-    }));
+    // `DISABLE_WEB` leaves SMTP alone: no listener, so API_PORT stays closed.
+    let rest_task = if web_disabled_from_env() {
+        log::Logger::global().info("Web UI and REST API disabled (DISABLE_WEB)");
+        None
+    } else {
+        let rest_server = Arc::new(RestServer::new(db_path, sender).with_data_dir(&data_dir));
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+        Some((
+            stop_tx,
+            tokio::spawn(rest_server.run(async {
+                let _ = stop_rx.await;
+            })),
+        ))
+    };
     tokio::select! {
         _ = shutdown_signal() => {
-            let _ = stop_tx.send(());
-            // Open SSE streams can hold the graceful shutdown: give it a moment, then leave.
-            let _ = tokio::time::timeout(Duration::from_secs(1), rest_task).await;
+            if let Some((stop_tx, rest_task)) = rest_task {
+                let _ = stop_tx.send(());
+                // Open SSE streams can hold the graceful shutdown: give it a moment, then leave.
+                let _ = tokio::time::timeout(Duration::from_secs(1), rest_task).await;
+            }
         }
         _ = smtp_fut => {}
     }

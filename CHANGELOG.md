@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `DISABLE_WEB` (`true` or `1`) starts the SMTP server alone, as MailDev's `--disable-web`: no web inbox, no REST API and no HTTP port; the Docker `HEALTHCHECK` then checks that SMTP accepts connections instead of `GET /healthz`.
 - `HIDE_EXTENSIONS` (comma separated, e.g. `8BITMIME,AUTH`) removes these extensions from the SMTP EHLO reply, as MailDev's `--hide-extensions`; names the server does not announce, such as `STARTTLS` or `PIPELINING`, are ignored.
 - `INCOMING_SECURE`, `INCOMING_CERT` and `INCOMING_KEY` serve SMTP over implicit TLS (PEM files), as MailDev's `--incoming-secure`, `--incoming-cert` and `--incoming-key`. STARTTLS is never announced; a missing or unreadable certificate or key stops startup with a clear message.
 - Auto-relay: `AUTO_RELAY` (`true`, or an address to relay every mail to) relays each received mail through the outgoing server, as MailDev's `--auto-relay`; `AUTO_RELAY_RULES` points to a JSON array of `{"allow": pattern}` / `{"deny": pattern}` with `*` wildcards, the last matching rule wins and an address matching none is allowed. An invalid rules file stops the server at startup.
