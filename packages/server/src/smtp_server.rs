@@ -114,10 +114,13 @@ impl SmtpServer {
         });
         let smtp_port = std::env::var("SMTP_PORT").unwrap_or_else(|_| "1025".to_string());
         task::spawn_blocking(move || {
-            let bind_addr = format!("0.0.0.0:{}", smtp_port);
-            let listener = TcpListener::bind(&bind_addr).unwrap();
+            let host = crate::listen::smtp_host();
+            let listener = crate::listen::bind(&host, &smtp_port).unwrap();
             let logger = crate::log::Logger::global();
-            logger.info(format!("SMTP server listening on {bind_addr}"));
+            logger.info(format!(
+                "SMTP server listening on {}",
+                listener.local_addr().unwrap()
+            ));
             let credentials = Credentials::from_env();
             if tls.is_some() {
                 logger.info("SMTP over TLS (implicit)");

@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `SMTP_HOST` and `WEB_HOST` (default `SMTP_HOST`) set the listening addresses, as MailDev's `--ip` and `--web-ip`; the default is now `::` (IPv4 and IPv6) instead of `0.0.0.0`, falling back to `0.0.0.0` where IPv6 is unavailable.
 - `HIDE_EXTENSIONS` (comma separated, e.g. `8BITMIME,AUTH`) removes these extensions from the SMTP EHLO reply, as MailDev's `--hide-extensions`; names the server does not announce, such as `STARTTLS` or `PIPELINING`, are ignored.
 - `INCOMING_SECURE`, `INCOMING_CERT` and `INCOMING_KEY` serve SMTP over implicit TLS (PEM files), as MailDev's `--incoming-secure`, `--incoming-cert` and `--incoming-key`. STARTTLS is never announced; a missing or unreadable certificate or key stops startup with a clear message.
 - `DATA_DIR` sets where `mails.db` and `attachments/` live; `.eml` files in `DATA_DIR/eml/` are imported at startup and by `GET /reloadMailsFromDirectory`, without duplicates.
