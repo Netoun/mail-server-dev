@@ -139,8 +139,9 @@ impl RestServer {
     ) {
         let api_port = std::env::var("API_PORT").unwrap_or_else(|_| "1080".to_string());
         let app = self.router();
-        let bind_addr = format!("0.0.0.0:{}", api_port);
-        let listener = TcpListener::bind(&bind_addr).await.unwrap();
+        let listener = crate::listen::bind(&crate::listen::web_host(), &api_port).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let listener = TcpListener::from_std(listener).unwrap();
         Logger::global().info(format!(
             "API REST listening on {}",
             listener.local_addr().unwrap()

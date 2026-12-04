@@ -59,6 +59,8 @@ From another container in the same Compose project, the SMTP host is `mail`, por
 
 | Variable                         | Default       | Purpose                                                                                     |
 | -------------------------------- | ------------- | ------------------------------------------------------------------------------------------- |
+| `SMTP_HOST`                      | `::`          | SMTP listening address (`::` is IPv4 and IPv6; `127.0.0.1` keeps it local)                  |
+| `WEB_HOST`                       | `SMTP_HOST`   | Web inbox and REST API listening address                                                    |
 | `SMTP_PORT`                      | `1025`        | SMTP listening port                                                                         |
 | `API_PORT`                       | `1080`        | Web inbox and REST API port                                                                 |
 | `STATIC_DIR`                     | `/app/public` | Directory of the built web UI to serve                                                      |

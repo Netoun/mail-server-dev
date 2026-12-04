@@ -1,6 +1,7 @@
 mod db;
 mod eml_import;
 mod headers;
+mod listen;
 mod log;
 mod mail_handler;
 mod models;
@@ -22,10 +23,10 @@ fn main() {
         let healthy = if web_disabled_from_env() {
             // No `/healthz` without the web server: the open SMTP port is the proof.
             let port = std::env::var("SMTP_PORT").unwrap_or_else(|_| "1025".to_string());
-            tcp_reachable(&port)
+            tcp_reachable(&listen::probe_host(&listen::smtp_host()), &port)
         } else {
             let port = std::env::var("API_PORT").unwrap_or_else(|_| "1080".to_string());
-            healthcheck(&port)
+            healthcheck(&listen::probe_host(&listen::web_host()), &port)
         };
         std::process::exit(if healthy { 0 } else { 1 });
     }
@@ -39,22 +40,26 @@ fn web_disabled_from_env() -> bool {
         .is_some_and(|v| matches!(v.as_str(), "true" | "1"))
 }
 
-/// Opens a TCP connection to `127.0.0.1:port`, giving up after five seconds.
-fn connect(port: &str) -> Option<std::net::TcpStream> {
-    let addr = format!("127.0.0.1:{port}").parse().ok()?;
+/// Opens a TCP connection to `host:port`, giving up after five seconds.
+fn connect(host: &str, port: &str) -> Option<std::net::TcpStream> {
+    use std::net::ToSocketAddrs;
+    let addr = listen::bind_addr(host, port)
+        .to_socket_addrs()
+        .ok()?
+        .next()?;
     std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(5)).ok()
 }
 
 /// True when something accepts TCP connections on `port`.
-fn tcp_reachable(port: &str) -> bool {
-    connect(port).is_some()
+fn tcp_reachable(host: &str, port: &str) -> bool {
+    connect(host, port).is_some()
 }
 
-/// True when `GET /healthz` on the local HTTP port answers 200.
-fn healthcheck(port: &str) -> bool {
+/// True when `GET /healthz` on `host:port` answers 200.
+fn healthcheck(host: &str, port: &str) -> bool {
     use std::io::{Read, Write};
     let timeout = Duration::from_secs(5);
-    let Some(mut stream) = connect(port) else {
+    let Some(mut stream) = connect(host, port) else {
         return false;
     };
     let _ = stream.set_read_timeout(Some(timeout));
@@ -793,13 +798,26 @@ mod tests {
     #[test]
     fn test_healthcheck_succeeds_on_200() {
         let port = serve_once("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ntrue");
-        assert!(healthcheck(&port));
+        assert!(healthcheck("127.0.0.1", &port));
+    }
+
+    #[test]
+    fn test_healthcheck_follows_the_listening_host() {
+        let listener = std::net::TcpListener::bind("[::1]:0").unwrap();
+        let port = listener.local_addr().unwrap().port().to_string();
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0; 512]);
+            stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").unwrap();
+        });
+        assert!(healthcheck(&listen::probe_host("::1"), &port));
     }
 
     #[test]
     fn test_healthcheck_fails_on_non_200() {
         let port = serve_once("HTTP/1.1 500 Internal Server Error\r\n\r\n");
-        assert!(!healthcheck(&port));
+        assert!(!healthcheck("127.0.0.1", &port));
     }
 
     #[test]
@@ -807,7 +825,7 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port().to_string();
         drop(listener);
-        assert!(!healthcheck(&port));
+        assert!(!healthcheck("127.0.0.1", &port));
     }
 
     #[test]

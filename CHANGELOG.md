@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `SMTP_HOST` and `WEB_HOST` (default `SMTP_HOST`) set the listening addresses, as MailDev's `--ip` and `--web-ip`; the default is now `::` (IPv4 and IPv6) instead of `0.0.0.0`, falling back to `0.0.0.0` where IPv6 is unavailable.
 - `DISABLE_WEB` (`true` or `1`) starts the SMTP server alone, as MailDev's `--disable-web`: no web inbox, no REST API and no HTTP port; the Docker `HEALTHCHECK` then checks that SMTP accepts connections instead of `GET /healthz`.
 - HTTP Basic auth on the web interface: `WEB_USER` and `WEB_PASS` protect the UI, the API, the event stream and the attachments (401 with `WWW-Authenticate: Basic` otherwise), as MailDev's `--web-user` and `--web-pass`. `/healthz` stays open for the Docker HEALTHCHECK. Without them nothing changes.
 - `HIDE_EXTENSIONS` (comma separated, e.g. `8BITMIME,AUTH`) removes these extensions from the SMTP EHLO reply, as MailDev's `--hide-extensions`; names the server does not announce, such as `STARTTLS` or `PIPELINING`, are ignored.
