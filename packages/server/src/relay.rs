@@ -78,3 +78,120 @@ impl OutgoingConfig {
             .map_err(|e| RelayError::Send(e.to_string()))
     }
 }
+
+/// One `{"allow": pattern}` or `{"deny": pattern}` entry of the rules file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rule {
+    allow: bool,
+    pattern: String,
+}
+
+/// Auto-relay, as MailDev's `--auto-relay` and `--auto-relay-rules`: every received mail is
+/// relayed through the outgoing server.
+#[derive(Debug, Clone, Default)]
+pub struct AutoRelay {
+    /// Address every mail is relayed to; the original recipients when `None`.
+    pub target: Option<String>,
+    pub rules: Vec<Rule>,
+}
+
+impl AutoRelay {
+    /// `AUTO_RELAY` (`true`/`1`, or the address to relay to) and `AUTO_RELAY_RULES` (a file).
+    /// Unset or `false` means disabled; an unreadable or invalid rules file is an error.
+    pub fn from_env() -> Result<Option<Self>, String> {
+        let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+        let target = match var("AUTO_RELAY") {
+            None => return Ok(None),
+            Some(v) if v == "false" || v == "0" => return Ok(None),
+            Some(v) if v == "true" || v == "1" => None,
+            Some(address) => Some(address),
+        };
+        let rules = match var("AUTO_RELAY_RULES") {
+            Some(path) => {
+                let text = std::fs::read_to_string(&path)
+                    .map_err(|e| format!("AUTO_RELAY_RULES: cannot read {path}: {e}"))?;
+                parse_rules(&text).map_err(|e| format!("AUTO_RELAY_RULES: {path}: {e}"))?
+            }
+            None => Vec::new(),
+        };
+        Ok(Some(Self { target, rules }))
+    }
+
+    /// Whether the rules let a mail to `address` through: the last matching rule wins, and an
+    /// address no rule matches is allowed, as in MailDev.
+    pub fn allows(&self, address: &str) -> bool {
+        self.rules
+            .iter()
+            .rfind(|r| wildcard_match(&r.pattern, address))
+            .is_none_or(|r| r.allow)
+    }
+
+    /// Addresses to send a mail to, or none when no recipient is allowed: the target address
+    /// when set, else the allowed recipients.
+    pub fn recipients(&self, all: &[String]) -> Vec<String> {
+        let allowed: Vec<String> = all.iter().filter(|a| self.allows(a)).cloned().collect();
+        match (&self.target, allowed.is_empty()) {
+            (_, true) => Vec::new(),
+            (Some(target), false) => vec![target.clone()],
+            (None, false) => allowed,
+        }
+    }
+}
+
+/// Parses the rules file: a JSON array of objects with one `allow` or `deny` pattern.
+pub fn parse_rules(text: &str) -> Result<Vec<Rule>, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(text).map_err(|e| format!("invalid JSON: {e}"))?;
+    let entries = value
+        .as_array()
+        .ok_or("expected a JSON array of {\"allow\": pattern} or {\"deny\": pattern}")?;
+    entries
+        .iter()
+        .enumerate()
+        .map(|(i, entry)| {
+            let bad = || {
+                format!(
+                    "rule {}: expected an object with one string `allow` or `deny`",
+                    i + 1
+                )
+            };
+            let object = entry.as_object().ok_or_else(bad)?;
+            match (object.get("allow"), object.get("deny"), object.len()) {
+                (Some(p), None, 1) => Ok((true, p)),
+                (None, Some(p), 1) => Ok((false, p)),
+                _ => Err(bad()),
+            }
+            .and_then(|(allow, pattern)| {
+                let pattern = pattern.as_str().ok_or_else(bad)?;
+                Ok(Rule {
+                    allow,
+                    pattern: pattern.to_string(),
+                })
+            })
+        })
+        .collect()
+}
+
+/// Case-insensitive match where `*` stands for any run of characters.
+fn wildcard_match(pattern: &str, text: &str) -> bool {
+    let pattern: Vec<char> = pattern.to_lowercase().chars().collect();
+    let text: Vec<char> = text.to_lowercase().chars().collect();
+    let (mut p, mut t, mut star, mut mark) = (0, 0, None, 0);
+    while t < text.len() {
+        if p < pattern.len() && pattern[p] == '*' {
+            star = Some(p);
+            mark = t;
+            p += 1;
+        } else if p < pattern.len() && pattern[p] == text[t] {
+            p += 1;
+            t += 1;
+        } else if let Some(s) = star {
+            p = s + 1;
+            mark += 1;
+            t = mark;
+        } else {
+            return false;
+        }
+    }
+    pattern[p..].iter().all(|&c| c == '*')
+}
