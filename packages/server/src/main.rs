@@ -68,7 +68,21 @@ async fn run_server() {
     let mut importer = mail_handler::MailinHandler::new(db_path.clone(), sender.clone())
         .with_attachments_dir(attachments_dir.clone());
     eml_import::import_dir(&data_dir.join("eml"), &db_path, &mut importer);
-    let smtp_server = SmtpServer::new(db_path.clone(), attachments_dir, sender.clone());
+    let mut smtp_server = SmtpServer::new(db_path.clone(), attachments_dir, sender.clone());
+    match relay::AutoRelay::from_env() {
+        Ok(Some(auto_relay)) => match relay::OutgoingConfig::from_env() {
+            Some(outgoing) => smtp_server = smtp_server.with_auto_relay(auto_relay, outgoing),
+            None => {
+                eprintln!("AUTO_RELAY needs an outgoing server: set OUTGOING_HOST");
+                std::process::exit(1);
+            }
+        },
+        Ok(None) => {}
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    }
     let smtp_fut = smtp_server.run();
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
     let rest_task = tokio::spawn(rest_server.run(async {
@@ -1219,5 +1233,161 @@ Content-ID: <logo@acme>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=
         assert_eq!(status, axum::http::StatusCode::BAD_REQUEST);
         let status = post_relay(configured, format!("/api/mails/{id}/relay")).await;
         assert_eq!(status, axum::http::StatusCode::BAD_GATEWAY);
+    }
+
+    #[test]
+    fn test_auto_relay_rules_last_matching_rule_wins() {
+        let rules = relay::parse_rules(
+            r#"[{"allow": "*@example.com"}, {"deny": "*@Blocked.example.com"}, {"allow": "ok@blocked.example.com"}]"#,
+        )
+        .unwrap();
+        let auto = relay::AutoRelay {
+            target: None,
+            rules,
+        };
+        assert!(auto.allows("a@example.com"));
+        assert!(!auto.allows("a@blocked.example.com"));
+        assert!(auto.allows("OK@blocked.example.com"));
+        // No rule matches: allowed, as in MailDev
+        assert!(auto.allows("a@other.org"));
+        assert!(relay::AutoRelay::default().allows("a@other.org"));
+        let target = relay::AutoRelay {
+            target: Some("t@example.com".to_string()),
+            ..auto.clone()
+        };
+        let all = [
+            "a@example.com".to_string(),
+            "b@blocked.example.com".to_string(),
+        ];
+        assert_eq!(auto.recipients(&all), ["a@example.com"]);
+        assert_eq!(target.recipients(&all), ["t@example.com"]);
+        let only_denied = ["b@blocked.example.com".to_string()];
+        assert!(auto.recipients(&only_denied).is_empty());
+    }
+
+    #[test]
+    fn test_auto_relay_rejects_an_invalid_rules_file() {
+        for bad in [
+            "not json",
+            r#"{"allow": "*"}"#,
+            r#"["*"]"#,
+            r#"[{"allow": "*", "deny": "*"}]"#,
+            r#"[{"permit": "*"}]"#,
+            r#"[{"allow": 1}]"#,
+        ] {
+            assert!(relay::parse_rules(bad).is_err(), "{bad}");
+        }
+        assert!(relay::parse_rules("[]").unwrap().is_empty());
+        let message = relay::parse_rules(r#"[{"allow": "*"}, {"nope": "*"}]"#).unwrap_err();
+        assert!(message.starts_with("rule 2:"), "{message}");
+
+        let temp_dir = TempDir::new().unwrap();
+        let path = temp_dir.path().join("rules.json");
+        std::fs::write(&path, "oops").unwrap();
+        // SAFETY: no other test reads these variables
+        unsafe {
+            std::env::set_var("AUTO_RELAY", "true");
+            std::env::set_var("AUTO_RELAY_RULES", &path);
+        }
+        let error = relay::AutoRelay::from_env().unwrap_err();
+        assert!(
+            error.contains("AUTO_RELAY_RULES") && error.contains("invalid JSON"),
+            "{error}"
+        );
+        unsafe {
+            std::env::remove_var("AUTO_RELAY");
+            std::env::remove_var("AUTO_RELAY_RULES");
+        }
+    }
+
+    /// Receives one mail by SMTP on a server that auto-relays to `outgoing`.
+    async fn receive_with_auto_relay(
+        auto: relay::AutoRelay,
+        outgoing_port: u16,
+        recipients: &[&str],
+    ) {
+        use std::io::{BufRead, BufReader, Write};
+        let (temp_dir, db_path) = setup_test_db();
+        let (sender, _) = broadcast::channel(4);
+        let handler = mail_handler::MailinHandler::new(db_path, sender)
+            .with_attachments_dir(temp_dir.path().join("a"))
+            .with_auto_relay(auto, outgoing(outgoing_port));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || smtp_server::serve(listener, handler, None, None, Vec::new()));
+        let to = recipients.join(", ");
+        let rcpt: String = recipients
+            .iter()
+            .map(|r| format!("RCPT TO:<{r}>\r\n"))
+            .collect();
+        tokio::task::spawn_blocking(move || {
+            let stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut writer = stream;
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let script = format!(
+                "EHLO test\r\nMAIL FROM:<a@example.com>\r\n{rcpt}DATA\r\nFrom: a@example.com\r\nTo: {to}\r\nSubject: Hi\r\n\r\nBody\r\n.\r\nQUIT\r\n"
+            );
+            writer.write_all(script.as_bytes()).unwrap();
+            let mut all = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                all.push_str(&line);
+                line.clear();
+            }
+            assert!(all.contains("250 Ok") || all.contains("250"), "{all}");
+        })
+        .await
+        .unwrap();
+        drop(temp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_auto_relay_sends_received_mail_and_skips_denied_recipients() {
+        let rules = relay::parse_rules(r#"[{"allow": "*"}, {"deny": "*@blocked.test"}]"#).unwrap();
+        let (port, smtp) = fake_smtp().await;
+        let auto = relay::AutoRelay {
+            target: None,
+            rules: rules.clone(),
+        };
+        receive_with_auto_relay(auto, port, &["b@example.com", "c@blocked.test"]).await;
+        let (envelope, data) = tokio::time::timeout(Duration::from_secs(5), smtp)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            envelope,
+            ["MAIL FROM:<a@example.com>", "RCPT TO:<b@example.com>"]
+        );
+        assert!(data.contains("Subject: Hi\r\n"), "{data}");
+
+        // Given an address, mails go there instead of to their recipients
+        let (port, smtp) = fake_smtp().await;
+        let auto = relay::AutoRelay {
+            target: Some("z@example.com".to_string()),
+            rules: rules.clone(),
+        };
+        receive_with_auto_relay(auto, port, &["b@example.com"]).await;
+        let (envelope, _) = tokio::time::timeout(Duration::from_secs(5), smtp)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            envelope,
+            ["MAIL FROM:<a@example.com>", "RCPT TO:<z@example.com>"]
+        );
+
+        // Every recipient denied: nothing is relayed
+        let (port, smtp) = fake_smtp().await;
+        let auto = relay::AutoRelay {
+            target: None,
+            rules,
+        };
+        receive_with_auto_relay(auto, port, &["c@blocked.test"]).await;
+        assert!(
+            tokio::time::timeout(Duration::from_millis(500), smtp)
+                .await
+                .is_err()
+        );
     }
 }

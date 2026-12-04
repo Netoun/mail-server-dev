@@ -1,5 +1,6 @@
 use crate::log::Logger;
 use crate::models::{Attachment, MailEvent, Recipient, StoredMail, rewrite_cid_references};
+use crate::relay::{AutoRelay, OutgoingConfig};
 use mail_parser::{Message, MessageParser, MimeHeaders};
 use mailin::{
     Handler, Response,
@@ -16,6 +17,7 @@ pub struct MailinHandler {
     attachments_dir: PathBuf,
     sender: broadcast::Sender<MailEvent>,
     logger: Logger,
+    auto_relay: Option<(AutoRelay, OutgoingConfig, tokio::runtime::Handle)>,
 }
 
 impl MailinHandler {
@@ -27,7 +29,14 @@ impl MailinHandler {
             attachments_dir: PathBuf::from("./attachments"),
             sender,
             logger: Logger::global().clone(),
+            auto_relay: None,
         }
+    }
+
+    /// Relays every stored mail through `outgoing`, on the runtime of the caller.
+    pub fn with_auto_relay(mut self, auto_relay: AutoRelay, outgoing: OutgoingConfig) -> Self {
+        self.auto_relay = Some((auto_relay, outgoing, tokio::runtime::Handle::current()));
+        self
     }
 
     pub fn logger(&self) -> &Logger {
@@ -180,6 +189,39 @@ impl MailinHandler {
                     size_bytes,
                     file_url,
                     content_id,
+                });
+            }
+        }
+
+        if let Some((auto_relay, outgoing, runtime)) = &self.auto_relay {
+            let all: Vec<String> = to
+                .iter()
+                .chain(&cc)
+                .chain(&bcc)
+                .map(|r| r.address.clone())
+                .collect();
+            let recipients = auto_relay.recipients(&all);
+            if recipients.is_empty() {
+                self.logger.verbose(format!(
+                    "Auto-relay: no recipient allowed for mail {mail_id}"
+                ));
+            } else {
+                let (outgoing, logger, from, raw) = (
+                    outgoing.clone(),
+                    self.logger.clone(),
+                    from_address.clone(),
+                    self.buffer.clone(),
+                );
+                runtime.spawn(async move {
+                    match outgoing.relay(&from, &recipients, &raw).await {
+                        Ok(()) => logger.verbose(format!(
+                            "Auto-relayed mail {mail_id} to {}",
+                            recipients.join(", ")
+                        )),
+                        Err(e) => {
+                            logger.error(format!("Auto-relay of mail {mail_id} failed: {e:?}"))
+                        }
+                    }
                 });
             }
         }

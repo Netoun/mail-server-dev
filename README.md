@@ -56,22 +56,24 @@ From another container in the same Compose project, the SMTP host is `mail`, por
 
 ## Configuration
 
-| Variable                         | Default       | Purpose                                                                                    |
-| -------------------------------- | ------------- | ------------------------------------------------------------------------------------------ |
-| `SMTP_PORT`                      | `1025`        | SMTP listening port                                                                        |
-| `API_PORT`                       | `1080`        | Web inbox and REST API port                                                                |
-| `STATIC_DIR`                     | `/app/public` | Directory of the built web UI to serve                                                     |
-| `DATA_DIR`                       | `.`           | Directory holding `mails.db`, `attachments/` and `eml/`                                    |
-| `LOG_LEVEL`                      | `normal`      | `silent` (no output), `normal`, `verbose` (adds one line per received mail)                |
-| `LOG_MAIL_CONTENTS`              | `false`       | `true` logs the JSON of each received mail (never when `silent`)                           |
-| `OUTGOING_HOST`                  | unset         | Outgoing SMTP server for relaying; unset disables the "Relay" buttons                      |
-| `OUTGOING_PORT`                  | `25`          | Outgoing port (`465` when `OUTGOING_SECURE` is true)                                       |
-| `OUTGOING_USER`, `OUTGOING_PASS` | unset         | Credentials of the outgoing server                                                         |
-| `OUTGOING_SECURE`                | `false`       | `true` uses TLS on connect                                                                 |
-| `INCOMING_USER`, `INCOMING_PASS` | unset         | SMTP AUTH (PLAIN or LOGIN) required with these; unset, AUTH accepts anything               |
-| `INCOMING_SECURE`                | `false`       | `true` serves SMTP over TLS on connect (needs the two below); STARTTLS is never offered    |
-| `INCOMING_CERT`, `INCOMING_KEY`  | unset         | PEM certificate chain and private key for `INCOMING_SECURE`; unreadable files stop startup |
-| `HIDE_EXTENSIONS`                | unset         | comma-separated SMTP extensions to leave out of EHLO (`8BITMIME`, `AUTH`); others ignored  |
+| Variable                         | Default       | Purpose                                                                                     |
+| -------------------------------- | ------------- | ------------------------------------------------------------------------------------------- |
+| `SMTP_PORT`                      | `1025`        | SMTP listening port                                                                         |
+| `API_PORT`                       | `1080`        | Web inbox and REST API port                                                                 |
+| `STATIC_DIR`                     | `/app/public` | Directory of the built web UI to serve                                                      |
+| `DATA_DIR`                       | `.`           | Directory holding `mails.db`, `attachments/` and `eml/`                                     |
+| `LOG_LEVEL`                      | `normal`      | `silent` (no output), `normal`, `verbose` (adds one line per received mail)                 |
+| `LOG_MAIL_CONTENTS`              | `false`       | `true` logs the JSON of each received mail (never when `silent`)                            |
+| `OUTGOING_HOST`                  | unset         | Outgoing SMTP server for relaying; unset disables the "Relay" buttons                       |
+| `OUTGOING_PORT`                  | `25`          | Outgoing port (`465` when `OUTGOING_SECURE` is true)                                        |
+| `OUTGOING_USER`, `OUTGOING_PASS` | unset         | Credentials of the outgoing server                                                          |
+| `OUTGOING_SECURE`                | `false`       | `true` uses TLS on connect                                                                  |
+| `AUTO_RELAY`                     | unset         | `true` relays every received mail; an address relays them all to it (needs `OUTGOING_HOST`) |
+| `AUTO_RELAY_RULES`               | unset         | JSON file of `{"allow": pattern}` / `{"deny": pattern}` (`*` wildcard, last match wins)     |
+| `INCOMING_USER`, `INCOMING_PASS` | unset         | SMTP AUTH (PLAIN or LOGIN) required with these; unset, AUTH accepts anything                |
+| `INCOMING_SECURE`                | `false`       | `true` serves SMTP over TLS on connect (needs the two below); STARTTLS is never offered     |
+| `INCOMING_CERT`, `INCOMING_KEY`  | unset         | PEM certificate chain and private key for `INCOMING_SECURE`; unreadable files stop startup  |
+| `HIDE_EXTENSIONS`                | unset         | comma-separated SMTP extensions to leave out of EHLO (`8BITMIME`, `AUTH`); others ignored   |
 
 Mail is stored in SQLite (`mails.db`) and attachments in `attachments/`, both in `DATA_DIR` (the
 working directory by default, `/app` in the image). Mount a volume there to keep them.
