@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- HTTP Basic auth on the web interface: `WEB_USER` and `WEB_PASS` protect the UI, the API, the event stream and the attachments (401 with `WWW-Authenticate: Basic` otherwise), as MailDev's `--web-user` and `--web-pass`. `/healthz` stays open for the Docker HEALTHCHECK. Without them nothing changes.
 - `DATA_DIR` sets where `mails.db` and `attachments/` live; `.eml` files in `DATA_DIR/eml/` are imported at startup and by `GET /reloadMailsFromDirectory`, without duplicates.
 - SMTP AUTH (PLAIN and LOGIN, without TLS): `INCOMING_USER` and `INCOMING_PASS` require it with these credentials, as MailDev's `--incoming-user` and `--incoming-pass`. Without them, AUTH is offered and accepts any credentials, and mail without AUTH is still accepted. The SMTP server now runs on `mailin` directly instead of `mailin-embedded`.
 - Relay: `OUTGOING_HOST`, `OUTGOING_PORT`, `OUTGOING_USER`, `OUTGOING_PASS`, `OUTGOING_SECURE` configure an outgoing SMTP server; `POST /api/mails/:id/relay[/:relay_to]` sends the raw message to the original recipients or to `relay_to`, and the mail view gets "Relay" (with confirmation) and "Relay to..." buttons. Without `OUTGOING_HOST` relaying is disabled (409, buttons disabled, `options.relay` false in `/api/config`).

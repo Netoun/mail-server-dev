@@ -51,8 +51,9 @@ services:
 From another container in the same Compose project, the SMTP host is `mail`, port `1025`.
 
 > [!WARNING]
-> The inbox has no authentication. Anyone who can reach port 1080 can read the captured mail,
-> so publish the ports on `127.0.0.1` as above and never expose them to the internet.
+> The inbox is open unless you set `WEB_USER` and `WEB_PASS` (HTTP Basic auth). Anyone who can
+> reach port 1080 can read the captured mail, so publish the ports on `127.0.0.1` as above and
+> never expose them to the internet.
 
 ## Configuration
 
@@ -69,6 +70,7 @@ From another container in the same Compose project, the SMTP host is `mail`, por
 | `OUTGOING_USER`, `OUTGOING_PASS` | unset         | Credentials of the outgoing server                                           |
 | `OUTGOING_SECURE`                | `false`       | `true` uses TLS on connect                                                   |
 | `INCOMING_USER`, `INCOMING_PASS` | unset         | SMTP AUTH (PLAIN or LOGIN) required with these; unset, AUTH accepts anything |
+| `WEB_USER`, `WEB_PASS`           | unset         | HTTP Basic auth on the UI, API, events and attachments (not `/healthz`)      |
 
 Mail is stored in SQLite (`mails.db`) and attachments in `attachments/`, both in `DATA_DIR` (the
 working directory by default, `/app` in the image). Mount a volume there to keep them.
