@@ -346,7 +346,9 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         std::thread::spawn({
             let db_path = db_path.clone();
-            move || crate::smtp_server::serve(listener, MailinHandler::new(db_path, sender), None)
+            move || {
+                crate::smtp_server::serve(listener, MailinHandler::new(db_path, sender), None, None)
+            }
         });
 
         // Non-ASCII bytes, odd spacing and a line starting with a dot (dot-stuffed on the wire)

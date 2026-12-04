@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `INCOMING_SECURE`, `INCOMING_CERT` and `INCOMING_KEY` serve SMTP over implicit TLS (PEM files), as MailDev's `--incoming-secure`, `--incoming-cert` and `--incoming-key`. STARTTLS is never announced; a missing or unreadable certificate or key stops startup with a clear message.
 - `DATA_DIR` sets where `mails.db` and `attachments/` live; `.eml` files in `DATA_DIR/eml/` are imported at startup and by `GET /reloadMailsFromDirectory`, without duplicates.
 - SMTP AUTH (PLAIN and LOGIN, without TLS): `INCOMING_USER` and `INCOMING_PASS` require it with these credentials, as MailDev's `--incoming-user` and `--incoming-pass`. Without them, AUTH is offered and accepts any credentials, and mail without AUTH is still accepted. The SMTP server now runs on `mailin` directly instead of `mailin-embedded`.
 - Relay: `OUTGOING_HOST`, `OUTGOING_PORT`, `OUTGOING_USER`, `OUTGOING_PASS`, `OUTGOING_SECURE` configure an outgoing SMTP server; `POST /api/mails/:id/relay[/:relay_to]` sends the raw message to the original recipients or to `relay_to`, and the mail view gets "Relay" (with confirmation) and "Relay to..." buttons. Without `OUTGOING_HOST` relaying is disabled (409, buttons disabled, `options.relay` false in `/api/config`).
