@@ -62,8 +62,16 @@ async fn run_server() {
     let (db_path, attachments_dir) = prepare_data_dir(&data_dir);
 
     let (sender, _) = broadcast::channel(100);
-    let rest_server =
-        Arc::new(RestServer::new(db_path.clone(), sender.clone()).with_data_dir(&data_dir));
+    let mut rest_server = RestServer::new(db_path.clone(), sender.clone()).with_data_dir(&data_dir);
+    match rest_server::https_from_env() {
+        Ok(Some(config)) => rest_server = rest_server.with_tls(config),
+        Ok(None) => {}
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    }
+    let rest_server = Arc::new(rest_server);
     // Same as GET /reloadMailsFromDirectory: load the `.eml` files left in `<DATA_DIR>/eml`
     let mut importer = mail_handler::MailinHandler::new(db_path.clone(), sender.clone())
         .with_attachments_dir(attachments_dir.clone());
@@ -1481,5 +1489,75 @@ Content-ID: <logo@acme>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=
                 .await
                 .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn https_serves_the_web_interface_over_tls() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let dir = tempfile::tempdir().unwrap();
+        let cert = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
+        let (cert_path, key_path) = (dir.path().join("cert.pem"), dir.path().join("key.pem"));
+        std::fs::write(&cert_path, cert.cert.pem()).unwrap();
+        std::fs::write(&key_path, cert.signing_key.serialize_pem()).unwrap();
+        let config =
+            smtp_server::load_tls(&cert_path, &key_path, "HTTPS_CERT", "HTTPS_KEY").unwrap();
+
+        let (db_path, _) = prepare_data_dir(dir.path());
+        let (sender, _) = broadcast::channel(4);
+        let app = Arc::new(RestServer::with_attachments_dir(
+            db_path,
+            sender,
+            dir.path().join("a"),
+        ))
+        .router();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(rest_server::serve_tls(
+            listener,
+            app,
+            config,
+            std::future::pending(),
+        ));
+
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(cert.cert.der().clone()).unwrap();
+        let client = Arc::new(
+            rustls::ClientConfig::builder()
+                .with_root_certificates(roots)
+                .with_no_client_auth(),
+        );
+        let tcp = tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .unwrap();
+        let mut tls = tokio_rustls::TlsConnector::from(client)
+            .connect("localhost".try_into().unwrap(), tcp)
+            .await
+            .unwrap();
+        tls.write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        let mut response = String::new();
+        let _ = tls.read_to_string(&mut response).await;
+        assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+    }
+
+    #[test]
+    fn https_from_env_is_off_by_default_and_fails_clearly() {
+        let error = |r: Result<_, String>| r.err().unwrap();
+        let clear = || {
+            for name in ["HTTPS", "HTTPS_CERT", "HTTPS_KEY"] {
+                unsafe { std::env::remove_var(name) };
+            }
+        };
+        clear();
+        assert!(rest_server::https_from_env().unwrap().is_none());
+        unsafe { std::env::set_var("HTTPS", "1") };
+        assert!(error(rest_server::https_from_env()).contains("HTTPS_CERT"));
+        unsafe { std::env::set_var("HTTPS_CERT", "/nonexistent/cert.pem") };
+        assert!(error(rest_server::https_from_env()).contains("HTTPS_KEY"));
+        unsafe { std::env::set_var("HTTPS_KEY", "/nonexistent/key.pem") };
+        let message = error(rest_server::https_from_env());
+        assert!(message.contains("cannot read HTTPS_CERT"), "{message}");
+        clear();
     }
 }
