@@ -1,5 +1,6 @@
 use crate::headers::{Header, parse_headers};
 use crate::log::Logger;
+use crate::maildev::{self, ListQuery};
 use crate::models::{
     Attachment, MailEvent, StoredMail, recipients_from_column, rewrite_cid_references,
 };
@@ -8,7 +9,7 @@ use async_stream::stream as async_stream;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::{
     Json, Router,
-    extract::{Path, Request},
+    extract::{Path, Query, Request},
     http::{StatusCode, header},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
@@ -16,6 +17,7 @@ use axum::{
 };
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use futures_util::stream::Stream;
+use serde_json::Value;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 use std::{convert::Infallible, fs};
@@ -282,9 +284,9 @@ impl RestServer {
                 "/api/mails",
                 get({
                     let this = Arc::clone(&self);
-                    move || {
+                    move |Query(pairs): Query<Vec<(String, String)>>| {
                         let this = Arc::clone(&this);
-                        async move { this.list_mails().await }
+                        async move { this.list_mails(ListQuery::from_pairs(pairs)).await }
                     }
                 }),
             )
@@ -379,6 +381,53 @@ impl RestServer {
                 }),
             )
             .route(
+                "/email",
+                get({
+                    let this = Arc::clone(&self);
+                    move |Query(pairs): Query<Vec<(String, String)>>| {
+                        let this = Arc::clone(&this);
+                        async move { this.list_maildev(ListQuery::from_pairs(pairs)).await }
+                    }
+                }),
+            )
+            .route(
+                "/email/:id",
+                get({
+                    let this = Arc::clone(&self);
+                    move |Path(id): Path<i64>| {
+                        let this = Arc::clone(&this);
+                        async move { this.get_maildev(id).await }
+                    }
+                })
+                .delete({
+                    let this = Arc::clone(&self);
+                    move |Path(id): Path<i64>| {
+                        let this = Arc::clone(&this);
+                        async move { this.delete_maildev(id).await }
+                    }
+                }),
+            )
+            .route(
+                "/email/:id/html",
+                get({
+                    let this = Arc::clone(&self);
+                    move |Path(id): Path<i64>| {
+                        let this = Arc::clone(&this);
+                        async move { this.get_maildev_html(id).await }
+                    }
+                }),
+            )
+            .route(
+                "/email/:id/attachment/:filename",
+                get({
+                    let this = Arc::clone(&self);
+                    move |Path((id, name)): Path<(i64, String)>| {
+                        let this = Arc::clone(&this);
+                        async move { this.get_maildev_attachment(id, name).await }
+                    }
+                }),
+            )
+            .route(
                 "/api/events",
                 get({
                     let sender = self.sender.clone();
@@ -430,21 +479,27 @@ impl RestServer {
         axum::Json(serde_json::json!({ "imported": imported }))
     }
 
-    async fn list_mails(self: Arc<Self>) -> impl IntoResponse {
+    /// Stored mails (all, or the one `id`), oldest first when `ascending`, with attachments
+    /// and `cid:` references resolved. The raw message is read only when `with_raw`.
+    async fn load_mails(
+        self: &Arc<Self>,
+        id: Option<i64>,
+        ascending: bool,
+        with_raw: bool,
+    ) -> Vec<(StoredMail, Vec<u8>)> {
         let db_path = self.db_path.clone();
-        let mails = tokio::task::spawn_blocking(move || {
+        let rows = tokio::task::spawn_blocking(move || {
             let conn = crate::db::open_db(&db_path).unwrap();
-            let mut stmt = conn
-                .prepare(
-                    "SELECT id, from_address, from_name, to_address, to_name, subject, html, text, date, is_read, to_list, cc_list, bcc_list FROM mails ORDER BY date DESC",
-                )
-                .unwrap();
-            let mails_iter = stmt.query_map([], |row| {
-                let mail_id = row.get::<_, i64>(0)?;
+            let sql = format!(
+                "SELECT id, from_address, from_name, to_address, to_name, subject, html, text, date, is_read, to_list, cc_list, bcc_list, {} FROM mails WHERE (?1 IS NULL OR id = ?1) ORDER BY date {order}, id {order}",
+                if with_raw { "raw" } else { "x''" },
+                order = if ascending { "ASC" } else { "DESC" },
+            );
+            let mut stmt = conn.prepare(&sql).unwrap();
+            let mails_iter = stmt.query_map([id], |row| {
                 Ok((
-                    mail_id,
                     StoredMail {
-                        id: mail_id,
+                        id: row.get(0)?,
                         from_address: row.get(1)?,
                         from_name: row.get(2)?,
                         to_address: row.get(3)?,
@@ -462,25 +517,91 @@ impl RestServer {
                         is_read: row.get::<_, i64>(9)? != 0,
                         attachments: Vec::new(), // Will be loaded below
                     },
+                    row.get::<_, Vec<u8>>(13)?,
                 ))
             }).unwrap();
-
-            let mails: Vec<StoredMail> = mails_iter.map(|m| m.unwrap().1).collect();
-            mails
+            mails_iter.map(|m| m.unwrap()).collect::<Vec<_>>()
         })
         .await
         .unwrap();
 
-        // Load attachments for each mail
-        let mut mails_with_attachments = Vec::new();
-        for mut mail in mails {
+        let mut mails = Vec::new();
+        for (mut mail, raw) in rows {
             mail.attachments = self.load_attachments_for_mail(mail.id).await;
             mail.html = rewrite_cid_references(&mail.html, &mail.attachments);
             mail.html = self.with_base_pathname_urls(mail.html);
-            mails_with_attachments.push(mail);
+            mails.push((mail, raw));
         }
+        mails
+    }
 
-        Json(mails_with_attachments)
+    async fn list_mails(self: Arc<Self>, query: ListQuery) -> impl IntoResponse {
+        let mails = self.load_mails(None, false, query.needs_headers()).await;
+        let mails = query.apply(mails, |(mail, raw)| {
+            let mut json = serde_json::to_value(mail).unwrap();
+            if query.needs_headers() {
+                json["headers"] = maildev::headers_map(raw).into();
+            }
+            json
+        });
+        Json(mails.into_iter().map(|(mail, _)| mail).collect::<Vec<_>>())
+    }
+
+    /// MailDev `GET /email`: every mail in MailDev's shape, oldest first.
+    async fn list_maildev(self: Arc<Self>, query: ListQuery) -> impl IntoResponse {
+        let mails = self.load_mails(None, true, true).await;
+        let mails: Vec<_> = mails.iter().map(|(m, raw)| maildev::mail(m, raw)).collect();
+        let mails = query.apply(mails, Value::clone);
+        Json(mails)
+    }
+
+    /// MailDev `GET /email/:id`.
+    async fn get_maildev(self: Arc<Self>, id: i64) -> Result<Json<Value>, StatusCode> {
+        let mails = self.load_mails(Some(id), true, true).await;
+        let (mail, raw) = mails.first().ok_or(StatusCode::NOT_FOUND)?;
+        Ok(Json(maildev::mail(mail, raw)))
+    }
+
+    /// MailDev `GET /email/:id/html`.
+    async fn get_maildev_html(self: Arc<Self>, id: i64) -> Result<Html<String>, StatusCode> {
+        let mails = self.load_mails(Some(id), true, false).await;
+        let (mail, _) = mails.into_iter().next().ok_or(StatusCode::NOT_FOUND)?;
+        Ok(Html(mail.html))
+    }
+
+    /// MailDev `GET /email/:id/attachment/:filename`.
+    async fn get_maildev_attachment(
+        self: Arc<Self>,
+        id: i64,
+        filename: String,
+    ) -> Result<impl IntoResponse, StatusCode> {
+        let attachments = self.load_attachments_for_mail(id).await;
+        let found = attachments
+            .into_iter()
+            .find(|a| a.filename == filename)
+            .ok_or(StatusCode::NOT_FOUND)?;
+        let stored = found.file_url.rsplit('/').next().unwrap_or_default();
+        let bytes =
+            fs::read(self.attachments_dir.join(stored)).map_err(|_| StatusCode::NOT_FOUND)?;
+        Ok((
+            [
+                (header::CONTENT_TYPE, found.content_type),
+                (
+                    header::CONTENT_DISPOSITION,
+                    format!("inline; filename=\"{}\"", found.filename.replace('"', "")),
+                ),
+            ],
+            bytes,
+        ))
+    }
+
+    /// MailDev `DELETE /email/:id`: answers `true`, like MailDev.
+    async fn delete_maildev(self: Arc<Self>, id: i64) -> Result<Json<bool>, StatusCode> {
+        if self.load_mails(Some(id), true, false).await.is_empty() {
+            return Err(StatusCode::NOT_FOUND);
+        }
+        self.delete_mail(id).await?;
+        Ok(Json(true))
     }
 
     async fn load_attachments_for_mail(&self, mail_id: i64) -> Vec<Attachment> {
