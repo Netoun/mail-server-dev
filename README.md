@@ -83,6 +83,18 @@ From another container in the same Compose project, the SMTP host is `mail`, por
 | `HTTPS_CERT`, `HTTPS_KEY`        | unset         | PEM certificate chain and private key for `HTTPS`; unreadable files stop startup            |
 | `WEB_USER`, `WEB_PASS`           | unset         | HTTP Basic auth on the UI, API, events and attachments (not `/healthz`)                     |
 
+### MailDev aliases and flags
+
+To replace a MailDev image directly, every variable above also reads its `MAILDEV_` name
+(`MAILDEV_SMTP_PORT` for `SMTP_PORT`, `MAILDEV_WEB_PORT` for `API_PORT`, `MAILDEV_IP` for
+`SMTP_HOST`, `MAILDEV_WEB_IP` for `WEB_HOST`, `MAILDEV_BASE_PATHNAME`, `MAILDEV_INCOMING_USER`, ...),
+and the binary takes MailDev's flags: `-s`/`--smtp`, `-w`/`--web`, `--ip`, `--web-ip`,
+`--base-pathname`, `--web-user`, `--web-pass`, `--https`, `--https-cert`, `--https-key`,
+`--incoming-user|pass|secure|cert|key`, `--outgoing-host|port|user|pass|secure`, `--auto-relay`,
+`--auto-relay-rules`, `--hide-extensions`, `--disable-web`, `--log-mail-contents`, `--verbose`,
+`--silent`. Priority: the server's own variable, then the flag, then the `MAILDEV_*` alias. Options
+with no equivalent here (`--mail-directory`, `--open`) and unknown ones are ignored with a warning.
+
 Mail is stored in SQLite (`mails.db`) and attachments in `attachments/`, both in `DATA_DIR` (the
 working directory by default, `/app` in the image). Mount a volume there to keep them.
 
