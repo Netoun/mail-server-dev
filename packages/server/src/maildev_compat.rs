@@ -385,8 +385,8 @@ mod tests {
     #[test]
     fn pid_one_command_line_gives_the_server_flags() {
         assert_eq!(
-            server_args_from_cmdline(b"/app/server\0--smtp\0025\0--web\080\0"),
-            Some(args(&["--smtp", "025", "--web", "80"]))
+            server_args_from_cmdline(b"/app/server\0--smtp\x002025\x00--web\x002080\x00"),
+            Some(args(&["--smtp", "2025", "--web", "2080"]))
         );
         assert_eq!(server_args_from_cmdline(b"/sbin/init\0--system\0"), None);
     }
