@@ -55,24 +55,31 @@ pub fn tls_from_env() -> Result<Option<Arc<ServerConfig>>, String> {
 
 /// Builds the TLS server configuration from a PEM certificate chain and a PEM private key.
 pub fn tls_config(cert: &Path, key: &Path) -> Result<Arc<ServerConfig>, String> {
+    load_tls(cert, key, "INCOMING_CERT", "INCOMING_KEY")
+}
+
+/// Same as `tls_config`; the variable names only label the error messages.
+pub fn load_tls(
+    cert: &Path,
+    key: &Path,
+    cert_var: &str,
+    key_var: &str,
+) -> Result<Arc<ServerConfig>, String> {
     let certs = CertificateDer::pem_file_iter(cert)
-        .map_err(|e| format!("cannot read INCOMING_CERT {}: {e}", cert.display()))?
+        .map_err(|e| format!("cannot read {cert_var} {}: {e}", cert.display()))?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| format!("invalid INCOMING_CERT {}: {e}", cert.display()))?;
+        .map_err(|e| format!("invalid {cert_var} {}: {e}", cert.display()))?;
     if certs.is_empty() {
-        return Err(format!(
-            "no certificate in INCOMING_CERT {}",
-            cert.display()
-        ));
+        return Err(format!("no certificate in {cert_var} {}", cert.display()));
     }
     let key = PrivateKeyDer::from_pem_file(key)
-        .map_err(|e| format!("cannot read INCOMING_KEY {}: {e}", key.display()))?;
+        .map_err(|e| format!("cannot read {key_var} {}: {e}", key.display()))?;
     // ring is the only crypto provider compiled in, so rustls picks it.
     ServerConfig::builder()
         .with_no_client_auth()
         .with_single_cert(certs, key)
         .map(Arc::new)
-        .map_err(|e| format!("INCOMING_CERT and INCOMING_KEY do not match: {e}"))
+        .map_err(|e| format!("{cert_var} and {key_var} do not match: {e}"))
 }
 
 /// Extension names to leave out of the EHLO reply, set by `HIDE_EXTENSIONS` (comma separated,

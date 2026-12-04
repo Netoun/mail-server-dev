@@ -24,6 +24,56 @@ use tokio::sync::broadcast;
 use tower::service_fn;
 use tower_http::services::ServeDir;
 
+/// HTTPS, set by `HTTPS`, `HTTPS_CERT` and `HTTPS_KEY`. `Ok(None)` keeps the web interface on HTTP.
+pub fn https_from_env() -> Result<Option<Arc<rustls::ServerConfig>>, String> {
+    let var = |name| std::env::var(name).ok().filter(|v: &String| !v.is_empty());
+    if !var("HTTPS").is_some_and(|v| matches!(v.as_str(), "true" | "1")) {
+        return Ok(None);
+    }
+    let cert = var("HTTPS_CERT").ok_or("HTTPS needs HTTPS_CERT")?;
+    let key = var("HTTPS_KEY").ok_or("HTTPS needs HTTPS_KEY")?;
+    crate::smtp_server::load_tls(
+        FsPath::new(&cert),
+        FsPath::new(&key),
+        "HTTPS_CERT",
+        "HTTPS_KEY",
+    )
+    .map(Some)
+}
+
+/// Accepts connections, runs the TLS handshake of each in its own task and serves `app` over it,
+/// until `shutdown` resolves.
+pub(crate) async fn serve_tls(
+    listener: TcpListener,
+    app: Router,
+    config: Arc<rustls::ServerConfig>,
+    shutdown: impl std::future::Future<Output = ()>,
+) {
+    use hyper_util::rt::{TokioExecutor, TokioIo};
+    use tower::Service;
+    let acceptor = tokio_rustls::TlsAcceptor::from(config);
+    tokio::pin!(shutdown);
+    loop {
+        let (stream, _) = tokio::select! {
+            accepted = listener.accept() => match accepted {
+                Ok(connection) => connection,
+                Err(_) => continue,
+            },
+            _ = &mut shutdown => return,
+        };
+        let (acceptor, app) = (acceptor.clone(), app.clone());
+        tokio::spawn(async move {
+            let Ok(tls) = acceptor.accept(stream).await else {
+                return;
+            };
+            let service = hyper::service::service_fn(move |request| app.clone().call(request));
+            let _ = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new())
+                .serve_connection_with_upgrades(TokioIo::new(tls), service)
+                .await;
+        });
+    }
+}
+
 /// Basic auth credentials of the web interface, set by `WEB_USER` and `WEB_PASS`.
 #[derive(Clone)]
 pub struct WebCredentials {
@@ -81,6 +131,7 @@ pub struct RestServer {
     eml_dir: PathBuf,
     outgoing: Option<OutgoingConfig>,
     web_auth: Option<WebCredentials>,
+    tls: Option<Arc<rustls::ServerConfig>>,
 }
 
 impl RestServer {
@@ -92,6 +143,7 @@ impl RestServer {
             eml_dir: PathBuf::from("./eml"),
             outgoing: OutgoingConfig::from_env(),
             web_auth: WebCredentials::from_env(),
+            tls: None,
         }
     }
 
@@ -115,7 +167,14 @@ impl RestServer {
             eml_dir: PathBuf::from("./eml"),
             outgoing: None,
             web_auth: None,
+            tls: None,
         }
+    }
+
+    /// Serves the web interface over HTTPS instead of HTTP.
+    pub fn with_tls(mut self, config: Arc<rustls::ServerConfig>) -> Self {
+        self.tls = Some(config);
+        self
     }
 
     #[cfg(test)]
@@ -138,6 +197,7 @@ impl RestServer {
         shutdown: impl std::future::Future<Output = ()> + Send + 'static,
     ) {
         let api_port = std::env::var("API_PORT").unwrap_or_else(|_| "1080".to_string());
+        let tls = self.tls.clone();
         let app = self.router();
         let listener = crate::listen::bind(&crate::listen::web_host(), &api_port).unwrap();
         listener.set_nonblocking(true).unwrap();
@@ -146,9 +206,14 @@ impl RestServer {
             "API REST listening on {}",
             listener.local_addr().unwrap()
         ));
-        let _ = axum::serve(listener, app.into_make_service())
-            .with_graceful_shutdown(shutdown)
-            .await;
+        match tls {
+            Some(config) => serve_tls(listener, app, config, shutdown).await,
+            None => {
+                let _ = axum::serve(listener, app.into_make_service())
+                    .with_graceful_shutdown(shutdown)
+                    .await;
+            }
+        }
     }
 
     pub(crate) fn router(self: Arc<Self>) -> Router {

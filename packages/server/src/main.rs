@@ -26,7 +26,11 @@ fn main() {
             tcp_reachable(&listen::probe_host(&listen::smtp_host()), &port)
         } else {
             let port = std::env::var("API_PORT").unwrap_or_else(|_| "1080".to_string());
-            healthcheck(&listen::probe_host(&listen::web_host()), &port)
+            healthcheck(
+                &listen::probe_host(&listen::web_host()),
+                &port,
+                https_enabled(),
+            )
         };
         std::process::exit(if healthy { 0 } else { 1 });
     }
@@ -55,22 +59,98 @@ fn tcp_reachable(host: &str, port: &str) -> bool {
     connect(host, port).is_some()
 }
 
-/// True when `GET /healthz` on `host:port` answers 200.
-fn healthcheck(host: &str, port: &str) -> bool {
+/// True when `HTTPS` is `true` or `1`: the web port speaks TLS.
+fn https_enabled() -> bool {
+    std::env::var("HTTPS")
+        .ok()
+        .is_some_and(|v| matches!(v.as_str(), "true" | "1"))
+}
+
+/// Accepts any certificate: the healthcheck only asks the local server whether it is alive.
+#[derive(Debug)]
+struct AnyCertificate(rustls::crypto::CryptoProvider);
+
+impl rustls::client::danger::ServerCertVerifier for AnyCertificate {
+    fn verify_server_cert(
+        &self,
+        _: &rustls::pki_types::CertificateDer<'_>,
+        _: &[rustls::pki_types::CertificateDer<'_>],
+        _: &rustls::pki_types::ServerName<'_>,
+        _: &[u8],
+        _: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        Ok(rustls::client::danger::ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(
+            message,
+            cert,
+            dss,
+            &self.0.signature_verification_algorithms,
+        )
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &self.0.signature_verification_algorithms,
+        )
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.0.signature_verification_algorithms.supported_schemes()
+    }
+}
+
+/// True when `GET /healthz` on `host:port` answers 200, over TLS when `tls` is set.
+fn healthcheck(host: &str, port: &str, tls: bool) -> bool {
     use std::io::{Read, Write};
     let timeout = Duration::from_secs(5);
-    let Some(mut stream) = connect(host, port) else {
+    let Some(mut tcp) = connect(host, port) else {
         return false;
     };
-    let _ = stream.set_read_timeout(Some(timeout));
+    let _ = tcp.set_read_timeout(Some(timeout));
     let request = "GET /healthz HTTP/1.0\r\nHost: localhost\r\n\r\n";
     let mut response = String::new();
-    stream.write_all(request.as_bytes()).is_ok()
-        && stream.read_to_string(&mut response).is_ok()
-        && response
-            .lines()
-            .next()
-            .is_some_and(|status| status.split_whitespace().nth(1) == Some("200"))
+    let read = if tls {
+        // Only the signature algorithms are needed here, not post-quantum key exchange.
+        #[allow(deprecated)]
+        let provider = rustls::crypto::ring::default_provider();
+        let config = rustls::ClientConfig::builder()
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(AnyCertificate(provider)))
+            .with_no_client_auth();
+        let Ok(connection) =
+            rustls::ClientConnection::new(Arc::new(config), "localhost".try_into().unwrap())
+        else {
+            return false;
+        };
+        let mut stream = rustls::StreamOwned::new(connection, tcp);
+        stream.write_all(request.as_bytes()).is_ok() && {
+            // The server closes without close_notify: keep what was read before the error.
+            let _ = stream.read_to_string(&mut response);
+            true
+        }
+    } else {
+        tcp.write_all(request.as_bytes()).is_ok() && tcp.read_to_string(&mut response).is_ok()
+    };
+    read && response
+        .lines()
+        .next()
+        .is_some_and(|status| status.split_whitespace().nth(1) == Some("200"))
 }
 
 /// Creates `mails.db` and `attachments/` under `data_dir`; returns the database path and the
@@ -114,7 +194,16 @@ async fn run_server() {
         log::Logger::global().info("Web UI and REST API disabled (DISABLE_WEB)");
         None
     } else {
-        let rest_server = Arc::new(RestServer::new(db_path, sender).with_data_dir(&data_dir));
+        let mut rest_server = RestServer::new(db_path, sender).with_data_dir(&data_dir);
+        match rest_server::https_from_env() {
+            Ok(Some(config)) => rest_server = rest_server.with_tls(config),
+            Ok(None) => {}
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        let rest_server = Arc::new(rest_server);
         let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
         Some((
             stop_tx,
@@ -798,7 +887,7 @@ mod tests {
     #[test]
     fn test_healthcheck_succeeds_on_200() {
         let port = serve_once("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ntrue");
-        assert!(healthcheck("127.0.0.1", &port));
+        assert!(healthcheck("127.0.0.1", &port, false));
     }
 
     #[test]
@@ -811,13 +900,13 @@ mod tests {
             let _ = stream.read(&mut [0; 512]);
             stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").unwrap();
         });
-        assert!(healthcheck(&listen::probe_host("::1"), &port));
+        assert!(healthcheck(&listen::probe_host("::1"), &port, false));
     }
 
     #[test]
     fn test_healthcheck_fails_on_non_200() {
         let port = serve_once("HTTP/1.1 500 Internal Server Error\r\n\r\n");
-        assert!(!healthcheck("127.0.0.1", &port));
+        assert!(!healthcheck("127.0.0.1", &port, false));
     }
 
     #[test]
@@ -825,7 +914,7 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port().to_string();
         drop(listener);
-        assert!(!healthcheck("127.0.0.1", &port));
+        assert!(!healthcheck("127.0.0.1", &port, false));
     }
 
     #[test]
@@ -1531,5 +1620,83 @@ Content-ID: <logo@acme>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=
                 .await
                 .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn https_serves_the_web_interface_over_tls() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let dir = tempfile::tempdir().unwrap();
+        let cert = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
+        let (cert_path, key_path) = (dir.path().join("cert.pem"), dir.path().join("key.pem"));
+        std::fs::write(&cert_path, cert.cert.pem()).unwrap();
+        std::fs::write(&key_path, cert.signing_key.serialize_pem()).unwrap();
+        let config =
+            smtp_server::load_tls(&cert_path, &key_path, "HTTPS_CERT", "HTTPS_KEY").unwrap();
+
+        let (db_path, _) = prepare_data_dir(dir.path());
+        let (sender, _) = broadcast::channel(4);
+        let app = Arc::new(RestServer::with_attachments_dir(
+            db_path,
+            sender,
+            dir.path().join("a"),
+        ))
+        .router();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(rest_server::serve_tls(
+            listener,
+            app,
+            config,
+            std::future::pending(),
+        ));
+
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(cert.cert.der().clone()).unwrap();
+        let client = Arc::new(
+            rustls::ClientConfig::builder()
+                .with_root_certificates(roots)
+                .with_no_client_auth(),
+        );
+        let tcp = tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .unwrap();
+        let mut tls = tokio_rustls::TlsConnector::from(client)
+            .connect("localhost".try_into().unwrap(), tcp)
+            .await
+            .unwrap();
+        tls.write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        let mut response = String::new();
+        let _ = tls.read_to_string(&mut response).await;
+        assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+
+        // `server healthcheck` with HTTPS on: TLS request, certificate not verified
+        let port = port.to_string();
+        assert!(
+            tokio::task::spawn_blocking(move || healthcheck("127.0.0.1", &port, true))
+                .await
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn https_from_env_is_off_by_default_and_fails_clearly() {
+        let error = |r: Result<_, String>| r.err().unwrap();
+        let clear = || {
+            for name in ["HTTPS", "HTTPS_CERT", "HTTPS_KEY"] {
+                unsafe { std::env::remove_var(name) };
+            }
+        };
+        clear();
+        assert!(rest_server::https_from_env().unwrap().is_none());
+        unsafe { std::env::set_var("HTTPS", "1") };
+        assert!(error(rest_server::https_from_env()).contains("HTTPS_CERT"));
+        unsafe { std::env::set_var("HTTPS_CERT", "/nonexistent/cert.pem") };
+        assert!(error(rest_server::https_from_env()).contains("HTTPS_KEY"));
+        unsafe { std::env::set_var("HTTPS_KEY", "/nonexistent/key.pem") };
+        let message = error(rest_server::https_from_env());
+        assert!(message.contains("cannot read HTTPS_CERT"), "{message}");
+        clear();
     }
 }
