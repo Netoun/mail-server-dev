@@ -658,6 +658,98 @@ mod tests {
         assert_eq!(&body[..], b"true");
     }
 
+    async fn status_with_auth(
+        server: &Arc<RestServer>,
+        uri: &str,
+        authorization: Option<&str>,
+    ) -> (axum::http::StatusCode, Option<String>) {
+        let mut request = axum::http::Request::builder().uri(uri);
+        if let Some(value) = authorization {
+            request = request.header("authorization", value);
+        }
+        let response = Arc::clone(server)
+            .router()
+            .oneshot(request.body(axum::body::Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let challenge = response
+            .headers()
+            .get("www-authenticate")
+            .map(|v| v.to_str().unwrap().to_string());
+        (response.status(), challenge)
+    }
+
+    const WEB_ROUTES: [&str; 5] = [
+        "/",
+        "/api/mails",
+        "/api/config",
+        "/api/events",
+        "/api/attachments/missing.png",
+    ];
+
+    #[tokio::test]
+    async fn test_web_routes_are_open_without_credentials_configured() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(RestServer::new(db_path, sender));
+        for uri in ["/api/mails", "/api/config", "/api/events"] {
+            let (status, challenge) = status_with_auth(&server, uri, None).await;
+            assert_eq!(status, axum::http::StatusCode::OK, "{uri}");
+            assert_eq!(challenge, None, "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn test_web_routes_require_basic_auth_when_configured() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(RestServer::new(db_path, sender).with_web_auth("alice", "secret"));
+        // base64 of "alice:wrong" and "bob:secret"
+        for header in [
+            None,
+            Some("Basic YWxpY2U6d3Jvbmc="),
+            Some("Basic Ym9iOnNlY3JldA=="),
+            Some("Bearer x"),
+        ] {
+            for uri in WEB_ROUTES {
+                let (status, challenge) = status_with_auth(&server, uri, header).await;
+                assert_eq!(
+                    status,
+                    axum::http::StatusCode::UNAUTHORIZED,
+                    "{uri} {header:?}"
+                );
+                assert!(challenge.is_some_and(|c| c.starts_with("Basic")), "{uri}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn test_web_routes_accept_the_right_credentials() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(RestServer::new(db_path, sender).with_web_auth("alice", "secret"));
+        // base64 of "alice:secret"
+        let ok = Some("Basic YWxpY2U6c2VjcmV0");
+        for uri in ["/api/mails", "/api/config", "/api/events"] {
+            let (status, _) = status_with_auth(&server, uri, ok).await;
+            assert_eq!(status, axum::http::StatusCode::OK, "{uri}");
+        }
+        // UI and attachments pass the guard: whatever they answer, it is not 401
+        for uri in ["/", "/api/attachments/missing.png"] {
+            let (status, _) = status_with_auth(&server, uri, ok).await;
+            assert_ne!(status, axum::http::StatusCode::UNAUTHORIZED, "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn test_healthz_stays_open_with_web_auth() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(RestServer::new(db_path, sender).with_web_auth("alice", "secret"));
+        let (status, _) = status_with_auth(&server, "/healthz", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+    }
+
     #[tokio::test]
     async fn test_config_reports_version_and_ports() {
         let (_temp_dir, db_path) = setup_test_db();
