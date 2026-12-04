@@ -26,7 +26,7 @@ test("Relay posts after a confirmation and shows the success", async () => {
   render(<RelayMenu mailId="3" enabled />);
   fireEvent.click(screen.getByRole("button", { name: "Relay" }));
   await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Relayed"));
-  expect(fetchMock).toHaveBeenCalledWith("/api/mails/3/relay", { method: "POST" });
+  expect(fetchMock).toHaveBeenCalledWith("api/mails/3/relay", { method: "POST" });
 });
 
 test("Relay does nothing when the confirmation is refused", () => {
@@ -45,5 +45,5 @@ test("Relay to... posts to the typed address and shows a server error", async ()
   render(<RelayMenu mailId="3" enabled />);
   fireEvent.click(screen.getByRole("button", { name: "Relay to..." }));
   await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Relay failed: refused"));
-  expect(fetchMock).toHaveBeenCalledWith("/api/mails/3/relay/z%40example.com", { method: "POST" });
+  expect(fetchMock).toHaveBeenCalledWith("api/mails/3/relay/z%40example.com", { method: "POST" });
 });

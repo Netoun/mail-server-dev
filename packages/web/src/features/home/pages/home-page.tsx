@@ -11,7 +11,7 @@ export type ServerConfig = {
 export function Home() {
   const { data } = useQuery<ServerConfig>({
     queryKey: ["config"],
-    queryFn: () => fetch("/api/config").then((res) => res.json()),
+    queryFn: () => fetch("api/config").then((res) => res.json()),
   });
   const host = window.location.hostname || "localhost";
 

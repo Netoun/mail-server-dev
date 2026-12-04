@@ -31,6 +31,7 @@ fn main() {
                 &listen::probe_host(&listen::web_host()),
                 &port,
                 https_enabled(),
+                &rest_server::base_pathname_from_env(),
             )
         };
         std::process::exit(if healthy { 0 } else { 1 });
@@ -116,15 +117,15 @@ impl rustls::client::danger::ServerCertVerifier for AnyCertificate {
     }
 }
 
-/// True when `GET /healthz` on `host:port` answers 200, over TLS when `tls` is set.
-fn healthcheck(host: &str, port: &str, tls: bool) -> bool {
+/// True when `GET <base_pathname>/healthz` on `host:port` answers 200, over TLS when `tls` is set.
+fn healthcheck(host: &str, port: &str, tls: bool, base_pathname: &str) -> bool {
     use std::io::{Read, Write};
     let timeout = Duration::from_secs(5);
     let Some(mut tcp) = connect(host, port) else {
         return false;
     };
     let _ = tcp.set_read_timeout(Some(timeout));
-    let request = "GET /healthz HTTP/1.0\r\nHost: localhost\r\n\r\n";
+    let request = format!("GET {base_pathname}/healthz HTTP/1.0\r\nHost: localhost\r\n\r\n");
     let mut response = String::new();
     let read = if tls {
         // Only the signature algorithms are needed here, not post-quantum key exchange.
@@ -970,6 +971,61 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_base_pathname_serves_everything_under_the_prefix() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(RestServer::new(db_path, sender).with_base_pathname("/mail"));
+        for uri in [
+            "/mail/",
+            "/mail/api/mails",
+            "/mail/api/config",
+            "/mail/api/events",
+            "/mail/email",
+            "/mail/healthz",
+        ] {
+            let (status, _) = status_with_auth(&server, uri, None).await;
+            assert_eq!(status, axum::http::StatusCode::OK, "{uri}");
+        }
+        for uri in ["/api/mails", "/api/config", "/email", "/healthz", "/"] {
+            let (status, _) = status_with_auth(&server, uri, None).await;
+            assert_eq!(status, axum::http::StatusCode::NOT_FOUND, "{uri}");
+        }
+    }
+
+    #[test]
+    fn test_base_href_follows_the_base_pathname() {
+        let index = r#"<head><base href="/" /><link href="./a.css"></head>"#;
+        assert_eq!(
+            rest_server::with_base_href(index, "/mail"),
+            r#"<head><base href="/mail/" /><link href="./a.css"></head>"#
+        );
+        assert_eq!(rest_server::with_base_href(index, ""), index);
+    }
+
+    #[test]
+    fn test_attachment_urls_follow_the_base_pathname_even_unquoted() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let (sender, _) = broadcast::channel(4);
+        let html = r#"<img src=/api/attachments/1_0_a.png><img src="/api/attachments/1_1_b.png">"#;
+        let root = RestServer::new(db_path.clone(), sender.clone()).with_base_pathname("");
+        assert_eq!(root.with_base_pathname_urls(html.to_string()), html);
+        let server = RestServer::new(db_path, sender).with_base_pathname("/mail");
+        let out = server.with_base_pathname_urls(html.to_string());
+        assert_eq!(out, html.replace("/api/", "/mail/api/"));
+    }
+
+    #[test]
+    fn test_base_pathname_is_normalized() {
+        for (raw, expected) in [("", ""), ("/", ""), ("mail", "/mail"), (" /a/b/ ", "/a/b")] {
+            assert_eq!(
+                rest_server::normalize_base_pathname(raw),
+                expected,
+                "{raw:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn test_config_reports_version_and_ports() {
         let (_temp_dir, db_path) = setup_test_db();
         let (sender, _) = broadcast::channel(4);
@@ -1012,7 +1068,7 @@ mod tests {
     #[test]
     fn test_healthcheck_succeeds_on_200() {
         let port = serve_once("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ntrue");
-        assert!(healthcheck("127.0.0.1", &port, false));
+        assert!(healthcheck("127.0.0.1", &port, false, ""));
     }
 
     #[test]
@@ -1025,13 +1081,13 @@ mod tests {
             let _ = stream.read(&mut [0; 512]);
             stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").unwrap();
         });
-        assert!(healthcheck(&listen::probe_host("::1"), &port, false));
+        assert!(healthcheck(&listen::probe_host("::1"), &port, false, ""));
     }
 
     #[test]
     fn test_healthcheck_fails_on_non_200() {
         let port = serve_once("HTTP/1.1 500 Internal Server Error\r\n\r\n");
-        assert!(!healthcheck("127.0.0.1", &port, false));
+        assert!(!healthcheck("127.0.0.1", &port, false, ""));
     }
 
     #[test]
@@ -1039,7 +1095,7 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port().to_string();
         drop(listener);
-        assert!(!healthcheck("127.0.0.1", &port, false));
+        assert!(!healthcheck("127.0.0.1", &port, false, ""));
     }
 
     #[test]
@@ -1293,6 +1349,45 @@ Content-ID: <logo@acme>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=
         let html = mail["html"].as_str().unwrap();
         assert!(html.contains(&format!("src=\"/api{file_url}\"")), "{html}");
         assert!(html.contains("cid:unknown"), "{html}");
+    }
+
+    #[tokio::test]
+    async fn test_mail_lists_point_inline_images_under_the_base_pathname() {
+        let (temp_dir, db_path) = setup_test_db();
+        std::fs::create_dir_all("./attachments").unwrap();
+        let (sender, _) = broadcast::channel(4);
+        let mut handler = mail_handler::MailinHandler::new(db_path.clone(), sender.clone());
+        let raw = "From: a@example.com\r\nTo: b@example.com\r\nSubject: cid\r\n\
+MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=\"b\"\r\n\r\n\
+--b\r\nContent-Type: text/html\r\n\r\n<img src=cid:logo@acme>\r\n\
+--b\r\nContent-Type: image/png; name=\"logo.png\"\r\nContent-Disposition: inline; filename=\"logo.png\"\r\n\
+Content-ID: <logo@acme>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n--b--\r\n";
+        handler.data_start("example.com", "a@example.com", false, &[]);
+        handler.data(raw.as_bytes()).unwrap();
+        assert_eq!(handler.data_end().code, 250);
+
+        let server = Arc::new(
+            RestServer::with_attachments_dir(db_path, sender, temp_dir.path().join("attachments"))
+                .with_base_pathname("/mail"),
+        );
+        for uri in ["/mail/api/mails", "/mail/email", "/mail/email/1/html"] {
+            let response = Arc::clone(&server)
+                .router()
+                .oneshot(
+                    axum::http::Request::builder()
+                        .uri(uri)
+                        .body(axum::body::Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), axum::http::StatusCode::OK, "{uri}");
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let body = String::from_utf8(body.to_vec()).unwrap();
+            assert!(body.contains("src=/mail/api/attachments/"), "{uri}: {body}");
+        }
     }
 
     const SAMPLE_EML: &str =
@@ -1799,7 +1894,7 @@ Content-ID: <logo@acme>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=
         // `server healthcheck` with HTTPS on: TLS request, certificate not verified
         let port = port.to_string();
         assert!(
-            tokio::task::spawn_blocking(move || healthcheck("127.0.0.1", &port, true))
+            tokio::task::spawn_blocking(move || healthcheck("127.0.0.1", &port, true, ""))
                 .await
                 .unwrap()
         );

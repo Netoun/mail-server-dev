@@ -85,7 +85,7 @@ export const MailBody = ({ html, text, source }: MailBodyProps) => {
           </button>
         )}
         {source && view === "source" && (
-          <a class={viewButton} href={`/api/mails/${source.id}/download`} download>
+          <a class={viewButton} href={`api/mails/${source.id}/download`} download>
             Download
           </a>
         )}

@@ -14,7 +14,7 @@ export const RelayMenu = ({ mailId, enabled }: RelayMenuProps) => {
   const relay = async (relayTo?: string) => {
     const suffix = relayTo ? `/${encodeURIComponent(relayTo)}` : "";
     try {
-      const res = await fetch(`/api/mails/${mailId}/relay${suffix}`, { method: "POST" });
+      const res = await fetch(`api/mails/${mailId}/relay${suffix}`, { method: "POST" });
       if (res.ok) {
         setStatus({ ok: true, message: `Relayed${relayTo ? ` to ${relayTo}` : ""}` });
       } else {

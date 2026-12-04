@@ -39,7 +39,7 @@ export const Attachments = ({ attachments }: AttachmentsProps) => {
   const handleDownload = (attachment: Attachment) => {
     // Create a temporary link and trigger download
     const link = document.createElement("a");
-    link.href = `/api${attachment.file_url}`;
+    link.href = `api${attachment.file_url}`;
     link.download = attachment.filename;
     link.target = "_blank";
 

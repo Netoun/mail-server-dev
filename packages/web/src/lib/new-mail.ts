@@ -1,3 +1,4 @@
+import { basePath } from "./base-path";
 import type { Settings } from "./settings-store";
 
 export function onNewMail(
@@ -6,12 +7,12 @@ export function onNewMail(
   open: (path: string) => void,
 ) {
   if (mail.is_read) return;
-  const path = `/mail/${mail.id}`;
+  const path = `${basePath}/mail/${mail.id}`;
   if (settings.notifications && typeof Notification !== "undefined") {
     if (Notification.permission === "granted") {
       const notification = new Notification("📧 New email", {
         body: mail.subject || "You have received a new email",
-        icon: "/favicon.svg",
+        icon: `${basePath}/favicon.svg`,
       });
       notification.onclick = () => {
         window.focus();
