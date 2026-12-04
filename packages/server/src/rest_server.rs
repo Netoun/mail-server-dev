@@ -428,6 +428,53 @@ impl RestServer {
                 }),
             )
             .route(
+                "/config",
+                get({
+                    let relay = self.outgoing.is_some();
+                    move || config(relay)
+                }),
+            )
+            .route(
+                "/email/all",
+                delete({
+                    let this = Arc::clone(&self);
+                    move || {
+                        let this = Arc::clone(&this);
+                        async move { this.delete_all_mails().await }
+                    }
+                }),
+            )
+            .route(
+                "/email/read-all",
+                patch({
+                    let this = Arc::clone(&self);
+                    move || {
+                        let this = Arc::clone(&this);
+                        async move { this.mark_all_read().await }
+                    }
+                }),
+            )
+            .route(
+                "/email/:id/source",
+                get({
+                    let this = Arc::clone(&self);
+                    move |Path(id): Path<i64>| {
+                        let this = Arc::clone(&this);
+                        async move { this.get_source(id, false).await }
+                    }
+                }),
+            )
+            .route(
+                "/email/:id/download",
+                get({
+                    let this = Arc::clone(&self);
+                    move |Path(id): Path<i64>| {
+                        let this = Arc::clone(&this);
+                        async move { this.get_source(id, true).await }
+                    }
+                }),
+            )
+            .route(
                 "/api/events",
                 get({
                     let sender = self.sender.clone();

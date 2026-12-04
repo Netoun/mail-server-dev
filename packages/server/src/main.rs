@@ -797,6 +797,33 @@ mod tests {
         assert_eq!(body, b"true");
         assert_eq!(get("/email/1").await.0, axum::http::StatusCode::NOT_FOUND);
         assert_eq!(subjects(&get("/email").await.1), ["Mail 2", "Mail 3"]);
+
+        // remaining MailDev routes answer like their /api/ twins
+        for (maildev, api) in [
+            ("/email/2/source", "/api/mails/2/source"),
+            ("/email/2/download", "/api/mails/2/download"),
+            ("/config", "/api/config"),
+        ] {
+            let (status, body) = get(maildev).await;
+            assert_eq!(status, axum::http::StatusCode::OK, "{maildev}");
+            assert_eq!(body, get(api).await.1, "{maildev}");
+        }
+        assert_eq!(
+            get("/email/99/source").await.0,
+            axum::http::StatusCode::NOT_FOUND
+        );
+        let (status, _) = call(axum::http::Method::PATCH, "/email/read-all").await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert!(
+            json(&get("/email").await.1)
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|m| m["read"] == true)
+        );
+        let (status, _) = call(axum::http::Method::DELETE, "/email/all").await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(subjects(&get("/email").await.1), Vec::<String>::new());
     }
 
     #[tokio::test]
