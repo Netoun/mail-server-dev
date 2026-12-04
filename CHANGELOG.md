@@ -8,7 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- MailDev configuration aliases: `MAILDEV_*` variables (`MAILDEV_SMTP_PORT`, `MAILDEV_WEB_PORT`, ...) and CLI flags (`--smtp`, `--web`, `--ip`, `--web-ip`, `--base-pathname`, ...) set the matching options; the server's own variables keep priority, options without an equivalent are ignored with a warning.
+- MailDev configuration aliases: `MAILDEV_*` variables (`MAILDEV_SMTP_PORT`, `MAILDEV_WEB_PORT`, ...) and CLI flags (`--smtp`, `--web`, `--ip`, `--web-ip`, `--base-pathname`, ...) set the matching options; the server's own variables keep priority, options without an equivalent are ignored with a warning. The Docker image no longer pins `API_PORT` and `SMTP_PORT`, uses an `ENTRYPOINT` so flags can be passed to `docker run`, and its healthcheck follows them.
 - `BASE_PATHNAME` (for example `/mail`) serves the UI, the API, the event stream, the attachments and `/healthz` under that prefix, as MailDev's `--base-pathname`; routes outside it answer 404 and the web UI uses only relative URLs. Unset, nothing changes.
 - MailDev 2.2.1 routes `GET /email`, `GET /email/:id`, `GET /email/:id/html`, `GET /email/:id/attachment/:filename` and `DELETE /email/:id`, plus `skip` and `?field=value` filters (`subject=...`, `headers.x-tag=...`) on them and on `/api/mails`.
 - HTTPS for the web interface: `HTTPS=true` with `HTTPS_CERT` and `HTTPS_KEY` (PEM files) serves the UI, API and event stream over TLS, as MailDev's `--https`, `--https-cert` and `--https-key`; a missing or unreadable file stops startup with a clear message. Without them it stays HTTP.

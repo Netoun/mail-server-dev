@@ -36,9 +36,7 @@ LABEL org.opencontainers.image.title="mail-server-dev" \
 WORKDIR /app
 COPY --from=server /app/server-binary /app/server
 COPY --from=web /app/packages/web/dist /app/public
-ENV STATIC_DIR=/app/public \
-    API_PORT=1080 \
-    SMTP_PORT=1025
+ENV STATIC_DIR=/app/public
 EXPOSE 1080 1025
 HEALTHCHECK --interval=10s --timeout=5s --retries=3 CMD ["/app/server", "healthcheck"]
-CMD ["/app/server"]
+ENTRYPOINT ["/app/server"]

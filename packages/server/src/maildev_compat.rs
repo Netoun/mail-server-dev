@@ -275,10 +275,29 @@ pub fn resolve(env: impl Fn(&str) -> Option<String>, args: &[String]) -> Resolve
     out
 }
 
+/// Arguments of the server process (PID 1 in the image) from its `/proc` command line, or
+/// `None` when PID 1 is not a `server` binary.
+fn server_args_from_cmdline(raw: &[u8]) -> Option<Vec<String>> {
+    let mut parts = raw
+        .split(|b| *b == 0)
+        .filter(|p| !p.is_empty())
+        .map(|p| String::from_utf8_lossy(p).into_owned());
+    let program = parts.next()?;
+    (program.rsplit('/').next() == Some("server")).then(|| parts.collect())
+}
+
 /// Applies the translation to the process environment; call it first thing in `main`, while the
-/// process is still single-threaded.
+/// process is still single-threaded. `server healthcheck` runs beside the server (Docker
+/// HEALTHCHECK), so it reads the flags the server was started with from PID 1.
 pub fn apply_from_process() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("healthcheck")
+        && let Some(server_args) = std::fs::read("/proc/1/cmdline")
+            .ok()
+            .and_then(|raw| server_args_from_cmdline(&raw))
+    {
+        args = server_args;
+    }
     let resolved = resolve(|n| std::env::var(n).ok(), &args);
     for w in &resolved.warnings {
         eprintln!("warning: {w}");
@@ -361,6 +380,15 @@ mod tests {
         );
         assert_eq!(r.warnings.len(), 3);
         assert!(r.set.is_empty());
+    }
+
+    #[test]
+    fn pid_one_command_line_gives_the_server_flags() {
+        assert_eq!(
+            server_args_from_cmdline(b"/app/server\0--smtp\0025\0--web\080\0"),
+            Some(args(&["--smtp", "025", "--web", "80"]))
+        );
+        assert_eq!(server_args_from_cmdline(b"/sbin/init\0--system\0"), None);
     }
 
     #[test]

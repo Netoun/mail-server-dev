@@ -93,7 +93,9 @@ and the binary takes MailDev's flags: `-s`/`--smtp`, `-w`/`--web`, `--ip`, `--we
 `--incoming-user|pass|secure|cert|key`, `--outgoing-host|port|user|pass|secure`, `--auto-relay`,
 `--auto-relay-rules`, `--hide-extensions`, `--disable-web`, `--log-mail-contents`, `--verbose`,
 `--silent`. Priority: the server's own variable, then the flag, then the `MAILDEV_*` alias. Options
-with no equivalent here (`--mail-directory`, `--open`) and unknown ones are ignored with a warning.
+with no equivalent here (`--mail-directory`, `--open`) and unknown ones are ignored with a warning. The Docker image runs the binary as its entrypoint, so
+`docker run netoun/mail-server-dev --smtp 25 --web 80` (or `command:` in Compose) works, and its
+healthcheck reads those flags back from the running server.
 
 Mail is stored in SQLite (`mails.db`) and attachments in `attachments/`, both in `DATA_DIR` (the
 working directory by default, `/app` in the image). Mount a volume there to keep them.
