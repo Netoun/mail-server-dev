@@ -4,6 +4,7 @@ mod headers;
 mod listen;
 mod log;
 mod mail_handler;
+mod maildev;
 mod models;
 mod relay;
 mod rest_server;
@@ -669,6 +670,130 @@ mod tests {
             let missing = get(format!("/api/mails/9999/{route}")).await;
             assert_eq!(missing.status(), axum::http::StatusCode::NOT_FOUND);
         }
+    }
+
+    #[tokio::test]
+    async fn test_maildev_routes_pagination_and_filters() {
+        let (temp_dir, db_path) = setup_test_db();
+        let attachments_dir = temp_dir.path().join("attachments");
+        std::fs::create_dir_all(&attachments_dir).unwrap();
+        std::fs::write(attachments_dir.join("1_0_note.txt"), b"hello").unwrap();
+        let conn = Connection::open(&db_path).unwrap();
+        for n in 1..=3 {
+            let raw =
+                format!("From: a@example.com\r\nX-Tag: t{n}\r\nSubject: Mail {n}\r\n\r\nBody\r\n");
+            conn.execute(
+                "INSERT INTO mails (from_address, from_name, to_address, to_name, subject, html, text, date, is_read, raw)
+                 VALUES ('a@example.com', 'A', 'b@example.com', 'B', ?, '<p>hi</p>', 'Body', ?, 0, ?)",
+                rusqlite::params![format!("Mail {n}"), format!("2024-01-0{n}T00:00:00Z"), raw.as_bytes()],
+            )
+            .unwrap();
+        }
+        conn.execute(
+            "INSERT INTO attachments (mail_id, filename, content_type, size_bytes, file_url)
+             VALUES (1, 'note.txt', 'text/plain', 5, '/attachments/1_0_note.txt')",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(RestServer::with_attachments_dir(
+            db_path,
+            sender,
+            attachments_dir,
+        ));
+        let call = |method: axum::http::Method, uri: &str| {
+            let router = Arc::clone(&server).router();
+            let uri = uri.to_string();
+            async move {
+                let response = router
+                    .oneshot(
+                        axum::http::Request::builder()
+                            .method(method)
+                            .uri(uri)
+                            .body(axum::body::Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                let status = response.status();
+                let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                    .await
+                    .unwrap();
+                (status, body.to_vec())
+            }
+        };
+        let get = |uri: &str| call(axum::http::Method::GET, uri);
+        let json = |body: &[u8]| serde_json::from_slice::<serde_json::Value>(body).unwrap();
+        let subjects = |body: &[u8]| -> Vec<String> {
+            json(body)
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| m["subject"].as_str().unwrap().to_string())
+                .collect()
+        };
+
+        // MailDev shape
+        let (status, body) = get("/email").await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(subjects(&body), ["Mail 1", "Mail 2", "Mail 3"]);
+        let first = &json(&body)[0];
+        assert_eq!(first["id"], "1");
+        assert_eq!(first["read"], false);
+        assert_eq!(first["from"][0]["address"], "a@example.com");
+        assert_eq!(first["to"][0]["address"], "b@example.com");
+        assert_eq!(first["headers"]["x-tag"], "t1");
+        assert_eq!(first["attachments"][0]["fileName"], "note.txt");
+        assert_eq!(first["attachments"][0]["contentType"], "text/plain");
+
+        let (status, body) = get("/email/2").await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(json(&body)["subject"], "Mail 2");
+        assert_eq!(get("/email/99").await.0, axum::http::StatusCode::NOT_FOUND);
+
+        let (status, body) = get("/email/1/html").await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(body, b"<p>hi</p>");
+
+        let (status, body) = get("/email/1/attachment/note.txt").await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(body, b"hello");
+        assert_eq!(
+            get("/email/1/attachment/none.txt").await.0,
+            axum::http::StatusCode::NOT_FOUND
+        );
+
+        // skip and filters, on both APIs
+        assert_eq!(
+            subjects(&get("/email?skip=1").await.1),
+            ["Mail 2", "Mail 3"]
+        );
+        assert_eq!(
+            subjects(&get("/email?subject=mail%203").await.1),
+            ["Mail 3"]
+        );
+        assert_eq!(
+            subjects(&get("/email?headers.x-tag=t2").await.1),
+            ["Mail 2"]
+        );
+        assert_eq!(subjects(&get("/api/mails?skip=2").await.1), ["Mail 1"]);
+        assert_eq!(
+            subjects(&get("/api/mails?headers.x-tag=t3").await.1),
+            ["Mail 3"]
+        );
+        assert_eq!(
+            subjects(&get("/api/mails?subject=Mail%202").await.1),
+            ["Mail 2"]
+        );
+
+        // delete
+        let (status, body) = call(axum::http::Method::DELETE, "/email/1").await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(body, b"true");
+        assert_eq!(get("/email/1").await.0, axum::http::StatusCode::NOT_FOUND);
+        assert_eq!(subjects(&get("/email").await.1), ["Mail 2", "Mail 3"]);
     }
 
     #[tokio::test]
