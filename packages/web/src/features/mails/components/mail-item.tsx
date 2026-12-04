@@ -1,3 +1,4 @@
+import { basePath } from "../../../lib/base-path";
 import { Mail, MailList } from "../../../types/mail.type";
 import {
   mailStyles,
@@ -24,7 +25,10 @@ export const MailItem = ({ mail }: MailItemProps) => {
   const location = useLocation();
   const queryClient = useQueryClient();
   const { closeSidebar } = useSidebarStore();
-  const isActive = useMemo(() => location.url === `/mail/${mail.id}`, [location.url, mail.id]);
+  const isActive = useMemo(
+    () => location.url === `${basePath}/mail/${mail.id}`,
+    [location.url, mail.id],
+  );
 
   const date = formatRelativeTimeFormat({
     date: new Date(mail.date),
@@ -46,7 +50,7 @@ export const MailItem = ({ mail }: MailItemProps) => {
       data-read={mail.is_read}
       data-active={isActive}
       onClick={async () => {
-        location.route(`/mail/${mail.id}`);
+        location.route(`${basePath}/mail/${mail.id}`);
         queryClient.setQueryData(["mails"], (old: MailList) =>
           old.map((m) => (m.id === mail.id ? { ...m, is_read: true } : m)),
         );

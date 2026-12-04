@@ -25,7 +25,7 @@ fn main() {
             tcp_reachable(&port)
         } else {
             let port = std::env::var("API_PORT").unwrap_or_else(|_| "1080".to_string());
-            healthcheck(&port)
+            healthcheck(&port, &rest_server::base_pathname_from_env())
         };
         std::process::exit(if healthy { 0 } else { 1 });
     }
@@ -50,15 +50,15 @@ fn tcp_reachable(port: &str) -> bool {
     connect(port).is_some()
 }
 
-/// True when `GET /healthz` on the local HTTP port answers 200.
-fn healthcheck(port: &str) -> bool {
+/// True when `GET <base_pathname>/healthz` on the local HTTP port answers 200.
+fn healthcheck(port: &str, base_pathname: &str) -> bool {
     use std::io::{Read, Write};
     let timeout = Duration::from_secs(5);
     let Some(mut stream) = connect(port) else {
         return false;
     };
     let _ = stream.set_read_timeout(Some(timeout));
-    let request = "GET /healthz HTTP/1.0\r\nHost: localhost\r\n\r\n";
+    let request = format!("GET {base_pathname}/healthz HTTP/1.0\r\nHost: localhost\r\n\r\n");
     let mut response = String::new();
     stream.write_all(request.as_bytes()).is_ok()
         && stream.read_to_string(&mut response).is_ok()
@@ -751,6 +751,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_base_pathname_serves_everything_under_the_prefix() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(RestServer::new(db_path, sender).with_base_pathname("/mail"));
+        for uri in [
+            "/mail/",
+            "/mail/api/mails",
+            "/mail/api/config",
+            "/mail/api/events",
+            "/mail/healthz",
+        ] {
+            let (status, _) = status_with_auth(&server, uri, None).await;
+            assert_eq!(status, axum::http::StatusCode::OK, "{uri}");
+        }
+        for uri in ["/api/mails", "/api/config", "/healthz", "/"] {
+            let (status, _) = status_with_auth(&server, uri, None).await;
+            assert_eq!(status, axum::http::StatusCode::NOT_FOUND, "{uri}");
+        }
+    }
+
+    #[test]
+    fn test_base_href_follows_the_base_pathname() {
+        let index = r#"<head><base href="/" /><link href="./a.css"></head>"#;
+        assert_eq!(
+            rest_server::with_base_href(index, "/mail"),
+            r#"<head><base href="/mail/" /><link href="./a.css"></head>"#
+        );
+        assert_eq!(rest_server::with_base_href(index, ""), index);
+    }
+
+    #[test]
+    fn test_base_pathname_is_normalized() {
+        for (raw, expected) in [("", ""), ("/", ""), ("mail", "/mail"), (" /a/b/ ", "/a/b")] {
+            assert_eq!(
+                rest_server::normalize_base_pathname(raw),
+                expected,
+                "{raw:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn test_config_reports_version_and_ports() {
         let (_temp_dir, db_path) = setup_test_db();
         let (sender, _) = broadcast::channel(4);
@@ -793,13 +835,13 @@ mod tests {
     #[test]
     fn test_healthcheck_succeeds_on_200() {
         let port = serve_once("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ntrue");
-        assert!(healthcheck(&port));
+        assert!(healthcheck(&port, ""));
     }
 
     #[test]
     fn test_healthcheck_fails_on_non_200() {
         let port = serve_once("HTTP/1.1 500 Internal Server Error\r\n\r\n");
-        assert!(!healthcheck(&port));
+        assert!(!healthcheck(&port, ""));
     }
 
     #[test]
@@ -807,7 +849,7 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port().to_string();
         drop(listener);
-        assert!(!healthcheck(&port));
+        assert!(!healthcheck(&port, ""));
     }
 
     #[test]

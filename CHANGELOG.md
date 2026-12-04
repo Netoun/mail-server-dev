@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `BASE_PATHNAME` (for example `/mail`) serves the UI, the API, the event stream, the attachments and `/healthz` under that prefix, as MailDev's `--base-pathname`; routes outside it answer 404 and the web UI uses only relative URLs. Unset, nothing changes.
 - `DISABLE_WEB` (`true` or `1`) starts the SMTP server alone, as MailDev's `--disable-web`: no web inbox, no REST API and no HTTP port; the Docker `HEALTHCHECK` then checks that SMTP accepts connections instead of `GET /healthz`.
 - HTTP Basic auth on the web interface: `WEB_USER` and `WEB_PASS` protect the UI, the API, the event stream and the attachments (401 with `WWW-Authenticate: Basic` otherwise), as MailDev's `--web-user` and `--web-pass`. `/healthz` stays open for the Docker HEALTHCHECK. Without them nothing changes.
 - `HIDE_EXTENSIONS` (comma separated, e.g. `8BITMIME,AUTH`) removes these extensions from the SMTP EHLO reply, as MailDev's `--hide-extensions`; names the server does not announce, such as `STARTTLS` or `PIPELINING`, are ignored.

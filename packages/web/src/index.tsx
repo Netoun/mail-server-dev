@@ -11,6 +11,7 @@ import { themeClass } from "./lib/theme.css";
 import "./lib/theme.css.ts";
 import { MailDetails } from "./features/mails/pages/mails-details";
 import { useEffect } from "preact/hooks";
+import { basePath } from "./lib/base-path";
 import { useThemeStore } from "./lib/theme-store";
 
 const queryClient = new QueryClient();
@@ -34,8 +35,8 @@ export function App() {
       <LocationProvider>
         <Container>
           <Router>
-            <Route path="/" component={Home} />
-            <Route path="/mail/:id" component={MailDetails} />
+            <Route path={`${basePath}/`} component={Home} />
+            <Route path={`${basePath}/mail/:id`} component={MailDetails} />
             <Route default component={NotFound} />
           </Router>
         </Container>

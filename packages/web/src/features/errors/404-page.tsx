@@ -1,3 +1,4 @@
+import { basePath } from "../../lib/base-path";
 import {
   notfoundRoot,
   notfoundContent,
@@ -14,7 +15,7 @@ export function NotFound() {
           404
         </h1>
         <p class={notfoundMessage}>Sorry, this page could not be found.</p>
-        <a href="/" class={notfoundHomeBtn}>
+        <a href={`${basePath}/`} class={notfoundHomeBtn}>
           Return to homepage
         </a>
       </section>

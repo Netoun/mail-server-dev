@@ -61,7 +61,7 @@ test("the Source tab shows the raw message, its size and a Download link", () =>
   expect(frame()).toBeNull();
   expect(document.querySelector("pre")?.textContent).toBe("Subject: Hi\r\n\r\nHi");
   const link = screen.getByText("Download") as HTMLAnchorElement;
-  expect(link.getAttribute("href")).toBe("/api/mails/7/download");
+  expect(link.getAttribute("href")).toBe("api/mails/7/download");
 });
 
 test("without a source there is no Source tab", () => {

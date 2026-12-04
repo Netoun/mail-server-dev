@@ -28,16 +28,16 @@ export function Sidebar() {
   locationRef.current = location;
   const { data, isLoading, error } = useQuery<MailList>({
     queryKey: ["mails"],
-    queryFn: () => fetch("/api/mails").then((res) => res.json()),
+    queryFn: () => fetch("api/mails").then((res) => res.json()),
   });
 
   const deleteAll = useMutation({
-    mutationFn: () => fetch("/api/mails", { method: "DELETE" }),
+    mutationFn: () => fetch("api/mails", { method: "DELETE" }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["mails"] }),
   });
 
   const markAllRead = useMutation({
-    mutationFn: () => fetch("/api/mails/read-all", { method: "PATCH" }),
+    mutationFn: () => fetch("api/mails/read-all", { method: "PATCH" }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["mails"] }),
   });
 
@@ -50,7 +50,7 @@ export function Sidebar() {
   const closeSidebar = useSidebarStore((s) => s.closeSidebar);
 
   useEffect(() => {
-    const es = new EventSource("/api/events");
+    const es = new EventSource("api/events");
     const refresh = () => queryClient.invalidateQueries({ queryKey: ["mails"] });
     es.addEventListener("mail", (event) => {
       refresh();

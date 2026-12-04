@@ -1,3 +1,4 @@
+import { basePath } from "../../../lib/base-path";
 import { formatRecipients } from "../../../utils/recipients";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Mail, MailHeader } from "../../../types/mail.type";
@@ -34,18 +35,18 @@ export const MailDetails = ({ id }: MailDetailsProps) => {
   const [tab, setTab] = useState<"mail" | "headers">("mail");
   const { data, isLoading, error } = useQuery<Mail>({
     queryKey: ["mail", id],
-    queryFn: () => fetch(`/api/mails/${id}`).then((res) => res.json()),
+    queryFn: () => fetch(`api/mails/${id}`).then((res) => res.json()),
   });
 
   const config = useQuery<ServerConfig>({
     queryKey: ["config"],
-    queryFn: () => fetch("/api/config").then((res) => res.json()),
+    queryFn: () => fetch("api/config").then((res) => res.json()),
   });
 
   const { data: source } = useQuery<MailSource>({
     queryKey: ["mail", id, "source"],
     queryFn: async () => {
-      const res = await fetch(`/api/mails/${id}/source`);
+      const res = await fetch(`api/mails/${id}/source`);
       if (!res.ok) throw new Error("source not found");
       const bytes = await res.arrayBuffer();
       return { id: Number(id), text: new TextDecoder().decode(bytes), size: bytes.byteLength };
@@ -54,19 +55,19 @@ export const MailDetails = ({ id }: MailDetailsProps) => {
 
   const headers = useQuery<MailHeader[]>({
     queryKey: ["mail", id, "headers"],
-    queryFn: () => fetch(`/api/mails/${id}/headers`).then((res) => res.json()),
+    queryFn: () => fetch(`api/mails/${id}/headers`).then((res) => res.json()),
     enabled: tab === "headers",
   });
 
   const deleteMail = useMutation({
     mutationFn: () =>
-      fetch(`/api/mails/${id}`, {
+      fetch(`api/mails/${id}`, {
         method: "DELETE",
       }),
     onSuccess: () => {
       window.dispatchEvent(new CustomEvent(`mail:delete:${id}`));
       queryClient.invalidateQueries({ queryKey: ["mails"] });
-      location.route("/");
+      location.route(`${basePath}/`);
     },
   });
 

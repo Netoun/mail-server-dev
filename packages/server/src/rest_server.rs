@@ -74,8 +74,23 @@ async fn require_basic_auth(
     }
 }
 
+/// Prefix of every route, from `BASE_PATHNAME`: empty, or `/prefix` without trailing slash.
+pub fn base_pathname_from_env() -> String {
+    normalize_base_pathname(&std::env::var("BASE_PATHNAME").unwrap_or_default())
+}
+
+pub(crate) fn normalize_base_pathname(raw: &str) -> String {
+    let trimmed = raw.trim().trim_matches('/');
+    if trimmed.is_empty() {
+        String::new()
+    } else {
+        format!("/{trimmed}")
+    }
+}
+
 pub struct RestServer {
     db_path: String,
+    base_pathname: String,
     sender: broadcast::Sender<MailEvent>,
     attachments_dir: PathBuf,
     eml_dir: PathBuf,
@@ -87,6 +102,7 @@ impl RestServer {
     pub fn new(db_path: String, sender: broadcast::Sender<MailEvent>) -> Self {
         Self {
             db_path,
+            base_pathname: base_pathname_from_env(),
             sender,
             attachments_dir: PathBuf::from("./attachments"),
             eml_dir: PathBuf::from("./eml"),
@@ -110,12 +126,19 @@ impl RestServer {
     ) -> Self {
         Self {
             db_path,
+            base_pathname: String::new(),
             sender,
             attachments_dir,
             eml_dir: PathBuf::from("./eml"),
             outgoing: None,
             web_auth: None,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_base_pathname(mut self, prefix: &str) -> Self {
+        self.base_pathname = prefix.to_string();
+        self
     }
 
     #[cfg(test)]
@@ -154,9 +177,20 @@ impl RestServer {
         let static_path = std::env::var("STATIC_DIR").unwrap_or_else(|_| "/app/public".to_string());
         Logger::global().info(format!("[Static] Serving static files from: {static_path}"));
 
-        let static_files =
-            ServeDir::new(&static_path).not_found_service(service_fn(|_req: Request| async {
-                Ok::<_, Infallible>(spa_fallback().await.into_response())
+        // `index.html` goes through `spa_fallback` so it can carry the `<base href>`.
+        let base = self.base_pathname.clone();
+        let index = {
+            let base = base.clone();
+            move || {
+                let base = base.clone();
+                async move { spa_fallback(&base).await }
+            }
+        };
+        let static_files = ServeDir::new(&static_path)
+            .append_index_html_on_directories(false)
+            .not_found_service(service_fn(move |_req: Request| {
+                let base = base.clone();
+                async move { Ok::<_, Infallible>(spa_fallback(&base).await.into_response()) }
             }));
 
         let web_auth = self.web_auth.clone().map(Arc::new);
@@ -286,7 +320,8 @@ impl RestServer {
                 }),
             )
             .nest_service("/api/attachments", ServeDir::new(&self.attachments_dir))
-            .nest_service("/", static_files);
+            .route("/", get(index))
+            .fallback_service(static_files);
         let protected = match web_auth {
             Some(credentials) => protected.layer(middleware::from_fn(move |request, next| {
                 require_basic_auth(Arc::clone(&credentials), request, next)
@@ -294,9 +329,24 @@ impl RestServer {
             None => protected,
         };
         // Left open so the Docker HEALTHCHECK needs no credentials.
-        Router::new()
+        let app = Router::new()
             .route("/healthz", get(healthz))
-            .merge(protected)
+            .merge(protected);
+        if self.base_pathname.is_empty() {
+            app
+        } else {
+            Router::new().nest_service(&self.base_pathname, app)
+        }
+    }
+
+    /// Points the `/api/attachments/` URLs of a mail body under the base pathname.
+    fn with_base_pathname_urls(&self, html: String) -> String {
+        if self.base_pathname.is_empty() {
+            return html;
+        }
+        let prefixed = format!("{}/api/attachments/", self.base_pathname);
+        html.replace("\"/api/attachments/", &format!("\"{prefixed}"))
+            .replace("'/api/attachments/", &format!("'{prefixed}"))
     }
 
     /// Imports the `.eml` files of the import directory that are not stored yet.
@@ -358,6 +408,7 @@ impl RestServer {
         for mut mail in mails {
             mail.attachments = self.load_attachments_for_mail(mail.id).await;
             mail.html = rewrite_cid_references(&mail.html, &mail.attachments);
+            mail.html = self.with_base_pathname_urls(mail.html);
             mails_with_attachments.push(mail);
         }
 
@@ -595,6 +646,7 @@ impl RestServer {
         // Load attachments for this mail
         mail.attachments = self.load_attachments_for_mail(id).await;
         mail.html = rewrite_cid_references(&mail.html, &mail.attachments);
+        mail.html = self.with_base_pathname_urls(mail.html);
 
         Ok(Json(mail))
     }
@@ -670,12 +722,22 @@ fn delete_all_mails_and_attachments(
     Ok(())
 }
 
-async fn spa_fallback() -> Html<String> {
+/// Points the page's own `<base href="/">` at the base pathname, so the relative `api/...` URLs
+/// of the UI follow the prefix.
+pub(crate) fn with_base_href(index_html: &str, base_pathname: &str) -> String {
+    index_html.replacen(
+        "<base href=\"/\"",
+        &format!("<base href=\"{base_pathname}/\""),
+        1,
+    )
+}
+
+async fn spa_fallback(base_pathname: &str) -> Html<String> {
     let static_path = std::env::var("STATIC_DIR").unwrap_or_else(|_| "/app/public".to_string());
     let index_path = format!("{}/index.html", static_path);
 
     match fs::read_to_string(&index_path) {
-        Ok(content) => Html(content),
+        Ok(content) => Html(with_base_href(&content, base_pathname)),
         Err(_) => Html(
             "<!DOCTYPE html><html><head><title>404 - Not Found</title></head><body><h1>404 - Not Found</h1><p>The requested page could not be found.</p></body></html>"
                 .to_string(),
