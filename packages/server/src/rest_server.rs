@@ -18,6 +18,7 @@ use axum::{
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use futures_util::stream::Stream;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 use std::{convert::Infallible, fs};
@@ -571,14 +572,17 @@ impl RestServer {
                     row.get::<_, Vec<u8>>(13)?,
                 ))
             }).unwrap();
-            mails_iter.map(|m| m.unwrap()).collect::<Vec<_>>()
+            let rows = mails_iter.map(|m| m.unwrap()).collect::<Vec<_>>();
+            drop(stmt);
+            (rows, read_attachments(&conn, id))
         })
         .await
         .unwrap();
 
+        let (rows, mut attachments) = rows;
         let mut mails = Vec::new();
         for (mut mail, raw) in rows {
-            mail.attachments = self.load_attachments_for_mail(mail.id).await;
+            mail.attachments = attachments.remove(&mail.id).unwrap_or_default();
             if with_html {
                 mail.html = rewrite_cid_references(&mail.html, &mail.attachments);
                 mail.html = self.with_base_pathname_urls(mail.html);
@@ -678,25 +682,9 @@ impl RestServer {
         let db_path = self.db_path.clone();
         tokio::task::spawn_blocking(move || {
             let conn = crate::db::open_db(&db_path).unwrap();
-            let mut stmt = conn
-                .prepare(
-                    "SELECT id, mail_id, filename, content_type, content_disposition, size_bytes, file_url, content_id FROM attachments WHERE mail_id = ?",
-                )
-                .unwrap();
-            let attachments_iter = stmt.query_map([mail_id], |row| {
-                Ok(Attachment {
-                    id: row.get(0)?,
-                    mail_id: row.get(1)?,
-                    filename: row.get(2)?,
-                    content_type: row.get(3)?,
-                    content_disposition: row.get(4)?,
-                    size_bytes: row.get(5)?,
-                    file_url: row.get(6)?,
-                    content_id: row.get(7)?,
-                })
-            }).unwrap();
-
-            attachments_iter.map(|a| a.unwrap()).collect()
+            read_attachments(&conn, Some(mail_id))
+                .remove(&mail_id)
+                .unwrap_or_default()
         })
         .await
         .unwrap()
@@ -909,6 +897,42 @@ impl RestServer {
 
         Ok(Json(mail))
     }
+}
+
+/// Attachments of every mail, or of the one `mail_id`, grouped by mail in one query. Within a
+/// mail they keep insertion order, which `rewrite_cid_references` relies on.
+fn read_attachments(
+    conn: &rusqlite::Connection,
+    mail_id: Option<i64>,
+) -> HashMap<i64, Vec<Attachment>> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, mail_id, filename, content_type, content_disposition, size_bytes, file_url, content_id FROM attachments WHERE (?1 IS NULL OR mail_id = ?1) ORDER BY id",
+        )
+        .unwrap();
+    let rows = stmt
+        .query_map([mail_id], |row| {
+            Ok(Attachment {
+                id: row.get(0)?,
+                mail_id: row.get(1)?,
+                filename: row.get(2)?,
+                content_type: row.get(3)?,
+                content_disposition: row.get(4)?,
+                size_bytes: row.get(5)?,
+                file_url: row.get(6)?,
+                content_id: row.get(7)?,
+            })
+        })
+        .unwrap();
+    let mut by_mail: HashMap<i64, Vec<Attachment>> = HashMap::new();
+    for attachment in rows {
+        let attachment = attachment.unwrap();
+        by_mail
+            .entry(attachment.mail_id)
+            .or_default()
+            .push(attachment);
+    }
+    by_mail
 }
 
 /// Delete a mail, its attachment rows and the attachment files on disk. Foreign keys are
