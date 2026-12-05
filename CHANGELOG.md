@@ -11,7 +11,7 @@ All notable changes to this project are documented here. The format follows
 - Smaller server binary and Docker image: the release profile builds with `opt-level = "s"`, fat LTO and one codegen unit (static binary 8.6 MB → 4.8 MB on amd64, 7.6 MB → 4.3 MB on arm64, together with the change below; compressed image 3.9 MB → 2.4 MB).
 - HTTPS (`HTTPS=true`) serves HTTP/1.1 only: HTTP/2 was never negotiated (no ALPN), and dropping it removes the `h2` crate from the binary. Plain HTTP is unchanged.
 - `GET /api/mails` no longer returns each mail's `html` body (`?html=` filters still apply): about 11 times less JSON for the inbox list. `GET /api/mails/:id` and MailDev's `GET /email` keep the full bodies.
-- `GET /api/mails` and `GET /email` read every mail's attachments in one query instead of opening a database connection per mail: about 9 times faster for 1000 mails.
+- `GET /api/mails` and `GET /email` read every mail's attachments in one query instead of opening a database connection per mail: for 1000 mails, `GET /api/mails` is about 9 times faster and `GET /email` about twice as fast.
 
 ## [0.3.0] - 2026-12-04
 
