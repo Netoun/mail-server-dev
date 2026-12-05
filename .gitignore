@@ -37,6 +37,8 @@ target/
 
 # server runtime data (cargo run writes them in its working directory)
 *.db
+*.db-wal
+*.db-shm
 attachments/
 
 # react-email preview

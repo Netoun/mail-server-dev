@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Concurrent SMTP deliveries no longer fail with `451 Aborted: local error in processing` on a busy host. SQLite now runs in WAL mode with `synchronous=NORMAL` and a 30 s busy timeout, so reading the inbox no longer blocks storing a mail. The database gains `mails.db-wal` and `mails.db-shm` files next to it, and a power loss (not a server crash) can drop the last mails received.
+
 ## [0.3.0] - 2026-12-04
 
 ### Added

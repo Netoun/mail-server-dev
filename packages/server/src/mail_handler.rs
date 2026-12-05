@@ -376,6 +376,26 @@ mod tests {
     }
 
     #[test]
+    fn stores_a_message_while_a_reader_holds_a_read_transaction() {
+        let (mut handler, _dir) = handler_with_db();
+        // An API request reading the mail list while SMTP stores a new one
+        let reader = crate::db::open_db(&handler.db_path).unwrap();
+        reader.execute_batch("BEGIN").unwrap();
+        let before: i64 = reader
+            .query_row("SELECT count(*) FROM mails", [], |r| r.get(0))
+            .unwrap();
+        let started = std::time::Instant::now();
+        let stored = handler.import(b"From: a@example.com\r\nSubject: Hi\r\n\r\nHello\r\n");
+        assert!(stored.is_ok());
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        reader.execute_batch("COMMIT").unwrap();
+        let after: i64 = reader
+            .query_row("SELECT count(*) FROM mails", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!((before, after), (0, 1));
+    }
+
+    #[test]
     fn stores_the_raw_message_sent_over_smtp_byte_for_byte() {
         use std::io::{BufRead, BufReader, Write};
         use std::net::{TcpListener, TcpStream};
