@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `GET /api/mails` no longer returns each mail's `html` body (`?html=` filters still apply): about 11 times less JSON for the inbox list. `GET /api/mails/:id` and MailDev's `GET /email` keep the full bodies.
+
 ## [0.3.0] - 2026-12-04
 
 ### Added
