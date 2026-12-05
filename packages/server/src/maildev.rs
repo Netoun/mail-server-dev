@@ -92,6 +92,11 @@ impl ListQuery {
         self.filters.iter().any(|(k, _)| k.starts_with("headers."))
     }
 
+    /// Whether a filter reads the top-level field `name`.
+    pub fn reads_field(&self, name: &str) -> bool {
+        self.filters.iter().any(|(k, _)| k == name)
+    }
+
     /// Whether `mail` (JSON, with a `headers` object) satisfies every filter.
     pub fn matches(&self, mail: &Value) -> bool {
         self.filters.iter().all(|(path, wanted)| {
@@ -118,6 +123,9 @@ impl ListQuery {
 
     /// Keeps the mails that match, then drops the first `skip`.
     pub fn apply<T>(&self, items: Vec<T>, as_json: impl Fn(&T) -> Value) -> Vec<T> {
+        if self.filters.is_empty() {
+            return items.into_iter().skip(self.skip).collect();
+        }
         items
             .into_iter()
             .filter(|item| self.matches(&as_json(item)))

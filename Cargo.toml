@@ -2,5 +2,11 @@
 resolver = "3"
 members = ["packages/server"]
 
+# Size first without giving up speed: "s" keeps the binary close to "z" (compressed image
+# within 50 KB) but leaves loop vectorization on.
+# No `panic = "abort"`: a panic while parsing one mail must not kill the whole server.
 [profile.release]
 strip = true
+opt-level = "s"
+lto = "fat"
+codegen-units = 1

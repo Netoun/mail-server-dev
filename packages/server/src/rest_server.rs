@@ -18,6 +18,7 @@ use axum::{
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use futures_util::stream::Stream;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 use std::{convert::Infallible, fs};
@@ -51,7 +52,7 @@ pub(crate) async fn serve_tls(
     config: Arc<rustls::ServerConfig>,
     shutdown: impl std::future::Future<Output = ()>,
 ) {
-    use hyper_util::rt::{TokioExecutor, TokioIo};
+    use hyper_util::rt::TokioIo;
     use tower::Service;
     let acceptor = tokio_rustls::TlsAcceptor::from(config);
     tokio::pin!(shutdown);
@@ -69,8 +70,9 @@ pub(crate) async fn serve_tls(
                 return;
             };
             let service = hyper::service::service_fn(move |request| app.clone().call(request));
-            let _ = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new())
-                .serve_connection_with_upgrades(TokioIo::new(tls), service)
+            let _ = hyper::server::conn::http1::Builder::new()
+                .serve_connection(TokioIo::new(tls), service)
+                .with_upgrades()
                 .await;
         });
     }
@@ -527,18 +529,21 @@ impl RestServer {
     }
 
     /// Stored mails (all, or the one `id`), oldest first when `ascending`, with attachments
-    /// and `cid:` references resolved. The raw message is read only when `with_raw`.
+    /// and `cid:` references resolved. The raw message is read only when `with_raw`, the HTML
+    /// body only when `with_html` (left empty otherwise).
     async fn load_mails(
         self: &Arc<Self>,
         id: Option<i64>,
         ascending: bool,
         with_raw: bool,
+        with_html: bool,
     ) -> Vec<(StoredMail, Vec<u8>)> {
         let db_path = self.db_path.clone();
         let rows = tokio::task::spawn_blocking(move || {
             let conn = crate::db::open_db(&db_path).unwrap();
             let sql = format!(
-                "SELECT id, from_address, from_name, to_address, to_name, subject, html, text, date, is_read, to_list, cc_list, bcc_list, {} FROM mails WHERE (?1 IS NULL OR id = ?1) ORDER BY date {order}, id {order}",
+                "SELECT id, from_address, from_name, to_address, to_name, subject, {}, text, date, is_read, to_list, cc_list, bcc_list, {} FROM mails WHERE (?1 IS NULL OR id = ?1) ORDER BY date {order}, id {order}",
+                if with_html { "html" } else { "''" },
                 if with_raw { "raw" } else { "x''" },
                 order = if ascending { "ASC" } else { "DESC" },
             );
@@ -567,23 +572,33 @@ impl RestServer {
                     row.get::<_, Vec<u8>>(13)?,
                 ))
             }).unwrap();
-            mails_iter.map(|m| m.unwrap()).collect::<Vec<_>>()
+            let rows = mails_iter.map(|m| m.unwrap()).collect::<Vec<_>>();
+            drop(stmt);
+            (rows, read_attachments(&conn, id))
         })
         .await
         .unwrap();
 
+        let (rows, mut attachments) = rows;
         let mut mails = Vec::new();
         for (mut mail, raw) in rows {
-            mail.attachments = self.load_attachments_for_mail(mail.id).await;
-            mail.html = rewrite_cid_references(&mail.html, &mail.attachments);
-            mail.html = self.with_base_pathname_urls(mail.html);
+            mail.attachments = attachments.remove(&mail.id).unwrap_or_default();
+            if with_html {
+                mail.html = rewrite_cid_references(&mail.html, &mail.attachments);
+                mail.html = self.with_base_pathname_urls(mail.html);
+            }
             mails.push((mail, raw));
         }
         mails
     }
 
+    /// `GET /api/mails`: every mail without its HTML body, which `/api/mails/:id` returns. A
+    /// `?html=` filter still reads it.
     async fn list_mails(self: Arc<Self>, query: ListQuery) -> impl IntoResponse {
-        let mails = self.load_mails(None, false, query.needs_headers()).await;
+        let with_html = query.reads_field("html");
+        let mails = self
+            .load_mails(None, false, query.needs_headers(), with_html)
+            .await;
         let mails = query.apply(mails, |(mail, raw)| {
             let mut json = serde_json::to_value(mail).unwrap();
             if query.needs_headers() {
@@ -591,12 +606,20 @@ impl RestServer {
             }
             json
         });
-        Json(mails.into_iter().map(|(mail, _)| mail).collect::<Vec<_>>())
+        let mails: Vec<Value> = mails
+            .into_iter()
+            .map(|(mail, _)| {
+                let mut json = serde_json::to_value(mail).unwrap();
+                json.as_object_mut().unwrap().remove("html");
+                json
+            })
+            .collect();
+        Json(mails)
     }
 
     /// MailDev `GET /email`: every mail in MailDev's shape, oldest first.
     async fn list_maildev(self: Arc<Self>, query: ListQuery) -> impl IntoResponse {
-        let mails = self.load_mails(None, true, true).await;
+        let mails = self.load_mails(None, true, true, true).await;
         let mails: Vec<_> = mails.iter().map(|(m, raw)| maildev::mail(m, raw)).collect();
         let mails = query.apply(mails, Value::clone);
         Json(mails)
@@ -604,14 +627,14 @@ impl RestServer {
 
     /// MailDev `GET /email/:id`.
     async fn get_maildev(self: Arc<Self>, id: i64) -> Result<Json<Value>, StatusCode> {
-        let mails = self.load_mails(Some(id), true, true).await;
+        let mails = self.load_mails(Some(id), true, true, true).await;
         let (mail, raw) = mails.first().ok_or(StatusCode::NOT_FOUND)?;
         Ok(Json(maildev::mail(mail, raw)))
     }
 
     /// MailDev `GET /email/:id/html`.
     async fn get_maildev_html(self: Arc<Self>, id: i64) -> Result<Html<String>, StatusCode> {
-        let mails = self.load_mails(Some(id), true, false).await;
+        let mails = self.load_mails(Some(id), true, false, true).await;
         let (mail, _) = mails.into_iter().next().ok_or(StatusCode::NOT_FOUND)?;
         Ok(Html(mail.html))
     }
@@ -644,7 +667,11 @@ impl RestServer {
 
     /// MailDev `DELETE /email/:id`: answers `true`, like MailDev.
     async fn delete_maildev(self: Arc<Self>, id: i64) -> Result<Json<bool>, StatusCode> {
-        if self.load_mails(Some(id), true, false).await.is_empty() {
+        if self
+            .load_mails(Some(id), true, false, false)
+            .await
+            .is_empty()
+        {
             return Err(StatusCode::NOT_FOUND);
         }
         self.delete_mail(id).await?;
@@ -655,25 +682,9 @@ impl RestServer {
         let db_path = self.db_path.clone();
         tokio::task::spawn_blocking(move || {
             let conn = crate::db::open_db(&db_path).unwrap();
-            let mut stmt = conn
-                .prepare(
-                    "SELECT id, mail_id, filename, content_type, content_disposition, size_bytes, file_url, content_id FROM attachments WHERE mail_id = ?",
-                )
-                .unwrap();
-            let attachments_iter = stmt.query_map([mail_id], |row| {
-                Ok(Attachment {
-                    id: row.get(0)?,
-                    mail_id: row.get(1)?,
-                    filename: row.get(2)?,
-                    content_type: row.get(3)?,
-                    content_disposition: row.get(4)?,
-                    size_bytes: row.get(5)?,
-                    file_url: row.get(6)?,
-                    content_id: row.get(7)?,
-                })
-            }).unwrap();
-
-            attachments_iter.map(|a| a.unwrap()).collect()
+            read_attachments(&conn, Some(mail_id))
+                .remove(&mail_id)
+                .unwrap_or_default()
         })
         .await
         .unwrap()
@@ -886,6 +897,42 @@ impl RestServer {
 
         Ok(Json(mail))
     }
+}
+
+/// Attachments of every mail, or of the one `mail_id`, grouped by mail in one query. Within a
+/// mail they keep insertion order, which `rewrite_cid_references` relies on.
+fn read_attachments(
+    conn: &rusqlite::Connection,
+    mail_id: Option<i64>,
+) -> HashMap<i64, Vec<Attachment>> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, mail_id, filename, content_type, content_disposition, size_bytes, file_url, content_id FROM attachments WHERE (?1 IS NULL OR mail_id = ?1) ORDER BY id",
+        )
+        .unwrap();
+    let rows = stmt
+        .query_map([mail_id], |row| {
+            Ok(Attachment {
+                id: row.get(0)?,
+                mail_id: row.get(1)?,
+                filename: row.get(2)?,
+                content_type: row.get(3)?,
+                content_disposition: row.get(4)?,
+                size_bytes: row.get(5)?,
+                file_url: row.get(6)?,
+                content_id: row.get(7)?,
+            })
+        })
+        .unwrap();
+    let mut by_mail: HashMap<i64, Vec<Attachment>> = HashMap::new();
+    for attachment in rows {
+        let attachment = attachment.unwrap();
+        by_mail
+            .entry(attachment.mail_id)
+            .or_default()
+            .push(attachment);
+    }
+    by_mail
 }
 
 /// Delete a mail, its attachment rows and the attachment files on disk. Foreign keys are
