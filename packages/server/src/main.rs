@@ -1404,6 +1404,88 @@ Content-ID: <logo@acme>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=
     }
 
     #[tokio::test]
+    async fn test_mail_lists_give_each_mail_its_own_attachments() {
+        let (temp_dir, db_path) = setup_test_db();
+        std::fs::create_dir_all("./attachments").unwrap();
+        let (sender, _) = broadcast::channel(4);
+        let mut handler = mail_handler::MailinHandler::new(db_path.clone(), sender.clone());
+        // Both mails use the same Content-ID, so a mix-up would point one at the other's file
+        for name in ["first", "", "third"] {
+            let raw = if name.is_empty() {
+                "From: a@example.com\r\nTo: b@example.com\r\nSubject: none\r\n\r\nHello\r\n"
+                    .to_string()
+            } else {
+                format!(
+                    "From: a@example.com\r\nTo: b@example.com\r\nSubject: {name}\r\n\
+MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=\"b\"\r\n\r\n\
+--b\r\nContent-Type: text/html\r\n\r\n<img src=\"cid:logo@acme\">\r\n\
+--b\r\nContent-Type: image/png; name=\"{name}.png\"\r\nContent-Disposition: inline; filename=\"{name}.png\"\r\n\
+Content-ID: <logo@acme>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n--b--\r\n"
+                )
+            };
+            handler.data_start("example.com", "a@example.com", false, &[]);
+            handler.data(raw.as_bytes()).unwrap();
+            assert_eq!(handler.data_end().code, 250);
+        }
+
+        let server = Arc::new(RestServer::with_attachments_dir(
+            db_path,
+            sender,
+            temp_dir.path().join("attachments"),
+        ));
+        let get = |uri: &'static str| {
+            let server = Arc::clone(&server);
+            async move {
+                let response = server
+                    .router()
+                    .oneshot(
+                        axum::http::Request::builder()
+                            .uri(uri)
+                            .body(axum::body::Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                    .await
+                    .unwrap();
+                serde_json::from_slice::<serde_json::Value>(&body).unwrap()
+            }
+        };
+
+        let filenames = |mail: &serde_json::Value| -> Vec<String> {
+            mail["attachments"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|a| a["filename"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let list = get("/api/mails").await;
+        let by_subject: std::collections::HashMap<_, _> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| (m["subject"].as_str().unwrap().to_string(), m.clone()))
+            .collect();
+        assert_eq!(filenames(&by_subject["first"]), ["first.png"]);
+        assert!(filenames(&by_subject["none"]).is_empty());
+        assert_eq!(filenames(&by_subject["third"]), ["third.png"]);
+
+        for mail in get("/email").await.as_array().unwrap() {
+            let subject = mail["subject"].as_str().unwrap();
+            if subject == "none" {
+                continue;
+            }
+            let file_url = by_subject[subject]["attachments"][0]["file_url"]
+                .as_str()
+                .unwrap();
+            let html = mail["html"].as_str().unwrap();
+            assert!(html.contains(&format!("src=\"/api{file_url}\"")), "{html}");
+        }
+    }
+
+    #[tokio::test]
     async fn test_mail_lists_point_inline_images_under_the_base_pathname() {
         let (temp_dir, db_path) = setup_test_db();
         std::fs::create_dir_all("./attachments").unwrap();
