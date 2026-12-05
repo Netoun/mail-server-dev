@@ -791,6 +791,22 @@ mod tests {
             ["Mail 2"]
         );
 
+        // the list leaves the HTML body to /api/mails/:id, and an html filter still reads it
+        let list = json(&get("/api/mails").await.1);
+        assert!(list[0].get("html").is_none(), "{list}");
+        assert_eq!(list[0]["text"], "Body");
+        assert_eq!(json(&get("/api/mails/1").await.1)["html"], "<p>hi</p>");
+        assert_eq!(
+            subjects(&get("/api/mails?html=hi&skip=2").await.1),
+            ["Mail 1"]
+        );
+        assert!(subjects(&get("/api/mails?html=nope").await.1).is_empty());
+        assert!(
+            json(&get("/api/mails?html=hi").await.1)[0]
+                .get("html")
+                .is_none()
+        );
+
         // delete
         let (status, body) = call(axum::http::Method::DELETE, "/email/1").await;
         assert_eq!(status, axum::http::StatusCode::OK);
@@ -1406,7 +1422,7 @@ Content-ID: <logo@acme>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=
             RestServer::with_attachments_dir(db_path, sender, temp_dir.path().join("attachments"))
                 .with_base_pathname("/mail"),
         );
-        for uri in ["/mail/api/mails", "/mail/email", "/mail/email/1/html"] {
+        for uri in ["/mail/api/mails/1", "/mail/email", "/mail/email/1/html"] {
             let response = Arc::clone(&server)
                 .router()
                 .oneshot(

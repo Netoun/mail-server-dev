@@ -1,5 +1,5 @@
 import { basePath } from "../../../lib/base-path";
-import { Mail, MailList } from "../../../types/mail.type";
+import { MailList, MailSummary } from "../../../types/mail.type";
 import {
   mailStyles,
   mailHeader,
@@ -18,7 +18,7 @@ import { toSummary } from "../../../utils/recipients";
 import { useSidebarStore } from "../../../lib/sidebar-store";
 
 export type MailItemProps = {
-  mail: Mail;
+  mail: MailSummary;
 };
 
 export const MailItem = ({ mail }: MailItemProps) => {

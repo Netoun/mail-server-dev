@@ -36,4 +36,7 @@ export type Mail = {
   attachments: Attachment[];
 };
 
-export type MailList = Mail[];
+/** A mail as `GET /api/mails` lists it: no HTML body, which `GET /api/mails/:id` returns. */
+export type MailSummary = Omit<Mail, "html">;
+
+export type MailList = MailSummary[];
