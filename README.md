@@ -98,7 +98,9 @@ with no equivalent here (`--mail-directory`, `--open`) and unknown ones are igno
 healthcheck reads those flags back from the running server.
 
 Mail is stored in SQLite (`mails.db`) and attachments in `attachments/`, both in `DATA_DIR` (the
-working directory by default, `/app` in the image). Mount a volume there to keep them.
+working directory by default, `/app` in the image). Mount a volume there to keep them. The database
+runs in WAL mode, so recent mail can sit in `mails.db-wal` next to it: mount the directory rather
+than `mails.db` alone, and copy the three `mails.db*` files together.
 
 `DISABLE_WEB=true` (or `1`) starts the SMTP server alone, as MailDev's `--disable-web`: no port
 1080 is opened, so the Docker `HEALTHCHECK` checks that SMTP accepts connections instead of

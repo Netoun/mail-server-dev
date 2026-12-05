@@ -13,6 +13,10 @@ All notable changes to this project are documented here. The format follows
 - `GET /api/mails` no longer returns each mail's `html` body (`?html=` filters still apply): about 11 times less JSON for the inbox list. `GET /api/mails/:id` and MailDev's `GET /email` keep the full bodies.
 - `GET /api/mails` and `GET /email` read every mail's attachments in one query instead of opening a database connection per mail: for 1000 mails, `GET /api/mails` is about 9 times faster and `GET /email` about twice as fast.
 
+### Fixed
+
+- Concurrent SMTP deliveries no longer fail with `451 Aborted: local error in processing` on a busy host. SQLite now runs in WAL mode with `synchronous=NORMAL` and a 30 s busy timeout, so reading the inbox no longer blocks storing a mail. The database gains `mails.db-wal` and `mails.db-shm` files next to it, and a power loss (not a server crash) can drop the last mails received.
+
 ## [0.3.0] - 2026-12-04
 
 ### Added

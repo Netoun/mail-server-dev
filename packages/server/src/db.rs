@@ -1,16 +1,35 @@
 use rusqlite::Connection;
+use std::time::Duration;
+
+/// How long a write waits for another connection's write to finish. SMTP clients wait minutes
+/// for the reply to DATA, so a busy host delays a mail instead of rejecting it with a 451.
+const BUSY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Open the database with foreign keys enforced, so deleting a mail also deletes its
-/// attachment rows.
+/// attachment rows. `synchronous=NORMAL` skips the fsync on each commit in WAL mode: a power
+/// loss can drop the last mails received, a crash of the server cannot.
 pub fn open_db(db_path: &str) -> Result<Connection, rusqlite::Error> {
     let conn = Connection::open(db_path)?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
+    conn.pragma_update(None, "synchronous", "NORMAL")?;
+    conn.busy_timeout(BUSY_TIMEOUT)?;
     Ok(conn)
 }
 
 /// Initialize the database with the necessary tables
 pub fn init_db(db_path: &str) -> Result<Connection, rusqlite::Error> {
     let conn = open_db(db_path)?;
+
+    // WAL lets API reads run while SMTP stores a mail; the rollback journal made each commit
+    // wait for every reader. The mode is stored in the file. SQLite keeps the old mode on a
+    // filesystem without shared memory support, so the server still runs there.
+    let mode: String =
+        conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))?;
+    if !mode.eq_ignore_ascii_case("wal") {
+        crate::log::Logger::global().error(format!(
+            "SQLite stays in {mode} journal mode: concurrent deliveries may fail"
+        ));
+    }
 
     // Create mails table
     conn.execute(
