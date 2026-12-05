@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-05
+
 ### Changed
 
 - Smaller server binary and Docker image: the release profile builds with `opt-level = "s"`, fat LTO and one codegen unit (static binary 8.6 MB → 4.8 MB on amd64, 7.6 MB → 4.3 MB on arm64, together with the change below; compressed image 3.9 MB → 2.4 MB).
@@ -109,7 +111,8 @@ All notable changes to this project are documented here. The format follows
 - Attachments stored on disk and served by the API.
 - Multi-arch Docker image (`linux/amd64`, `linux/arm64`).
 
-[Unreleased]: https://github.com/Netoun/mail-server-dev/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Netoun/mail-server-dev/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/Netoun/mail-server-dev/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Netoun/mail-server-dev/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Netoun/mail-server-dev/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Netoun/mail-server-dev/releases/tag/v0.1.0
