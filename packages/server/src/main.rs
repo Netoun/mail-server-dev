@@ -791,18 +791,20 @@ mod tests {
             ["Mail 2"]
         );
 
-        // the list leaves the HTML body to /api/mails/:id, and an html filter still reads it
-        let list = json(&get("/api/mails").await.1);
+        // the list keeps the HTML body; `summary=true` leaves it to /api/mails/:id, and an html
+        // filter still reads it
+        assert_eq!(json(&get("/api/mails").await.1)[0]["html"], "<p>hi</p>");
+        let list = json(&get("/api/mails?summary=true").await.1);
         assert!(list[0].get("html").is_none(), "{list}");
         assert_eq!(list[0]["text"], "Body");
         assert_eq!(json(&get("/api/mails/1").await.1)["html"], "<p>hi</p>");
         assert_eq!(
-            subjects(&get("/api/mails?html=hi&skip=2").await.1),
+            subjects(&get("/api/mails?summary=true&html=hi&skip=2").await.1),
             ["Mail 1"]
         );
-        assert!(subjects(&get("/api/mails?html=nope").await.1).is_empty());
+        assert!(subjects(&get("/api/mails?summary=true&html=nope").await.1).is_empty());
         assert!(
-            json(&get("/api/mails?html=hi").await.1)[0]
+            json(&get("/api/mails?summary=true&html=hi").await.1)[0]
                 .get("html")
                 .is_none()
         );

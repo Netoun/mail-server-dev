@@ -67,10 +67,12 @@ pub fn mail(mail: &StoredMail, raw: &[u8]) -> Value {
     })
 }
 
-/// `skip` and the `field=value` filters of a query string.
+/// `skip`, `summary` and the `field=value` filters of a query string.
 #[derive(Debug, Default)]
 pub struct ListQuery {
     pub skip: usize,
+    /// `summary=true` (or `1`): `GET /api/mails` leaves out the HTML bodies.
+    pub summary: bool,
     filters: Vec<(String, String)>,
 }
 
@@ -80,6 +82,8 @@ impl ListQuery {
         for (key, value) in pairs {
             if key == "skip" {
                 query.skip = value.parse().unwrap_or(0);
+            } else if key == "summary" {
+                query.summary = matches!(value.as_str(), "true" | "1");
             } else {
                 query.filters.push((key, value));
             }

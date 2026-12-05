@@ -592,10 +592,10 @@ impl RestServer {
         mails
     }
 
-    /// `GET /api/mails`: every mail without its HTML body, which `/api/mails/:id` returns. A
-    /// `?html=` filter still reads it.
+    /// `GET /api/mails`: every mail. With `?summary=true` the HTML body is left out (the web
+    /// list uses it, `/api/mails/:id` returns the body); a `?html=` filter still reads it.
     async fn list_mails(self: Arc<Self>, query: ListQuery) -> impl IntoResponse {
-        let with_html = query.reads_field("html");
+        let with_html = !query.summary || query.reads_field("html");
         let mails = self
             .load_mails(None, false, query.needs_headers(), with_html)
             .await;
@@ -610,7 +610,9 @@ impl RestServer {
             .into_iter()
             .map(|(mail, _)| {
                 let mut json = serde_json::to_value(mail).unwrap();
-                json.as_object_mut().unwrap().remove("html");
+                if query.summary {
+                    json.as_object_mut().unwrap().remove("html");
+                }
                 json
             })
             .collect();
