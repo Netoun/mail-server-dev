@@ -28,7 +28,7 @@ export function Sidebar() {
   locationRef.current = location;
   const { data, isLoading, error } = useQuery<MailList>({
     queryKey: ["mails"],
-    queryFn: () => fetch("api/mails").then((res) => res.json()),
+    queryFn: () => fetch("api/mails?summary=true").then((res) => res.json()),
   });
 
   const deleteAll = useMutation({
