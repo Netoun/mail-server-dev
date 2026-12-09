@@ -4,6 +4,7 @@ import { ThemeDropdown } from "./theme-dropdown";
 import { SettingsMenu } from "./settings-menu";
 import { useSidebarStore } from "../../lib/sidebar-store";
 import { sidebarBurger } from "./sidebar.css";
+import { Logo } from "./logo";
 
 export function Header() {
   const { theme, setTheme, resolvedTheme } = useThemeStore();
@@ -27,7 +28,7 @@ export function Header() {
           <line x1="3" y1="18" x2="21" y2="18" />
         </svg>
       </button>
-      <div style={{ fontWeight: 500, fontSize: "1.1rem" }}>mail-server-dev</div>
+      <Logo />
       <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
         <SettingsMenu />
         <ThemeDropdown theme={theme} setTheme={setTheme} resolvedTheme={resolvedTheme} />

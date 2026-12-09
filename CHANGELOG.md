@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- New logo: a `<v>` mark, an envelope flap between two code chevrons, in the favicon, the README and the inbox header, next to the name set in Geist Mono.
+
 ## [0.3.1] - 2026-12-05
 
 ### Changed
