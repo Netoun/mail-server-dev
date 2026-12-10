@@ -8,7 +8,10 @@ export default defineConfig({
   base: "./",
   plugins: [vanillaExtractPlugin(), preact()],
   // Inline react-query and zustand so the preact preset's react -> preact/compat alias applies in tests.
-  test: { server: { deps: { inline: [/@tanstack/, /zustand/] } } },
+  test: {
+    server: { deps: { inline: [/@tanstack/, /zustand/] } },
+    setupFiles: ["./src/test-setup.ts"],
+  },
   server: {
     proxy: {
       "/api": {

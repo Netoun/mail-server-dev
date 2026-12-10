@@ -3,39 +3,37 @@ import { vars } from "../../lib/theme.css";
 
 export const containerStyles = style({
   display: "grid",
-  gridTemplateColumns: "var(--sidebar-width) 1fr",
-  gridTemplateRows: "var(--header-height) 1fr",
+  gridTemplateColumns: "var(--sidebar-width) minmax(0, 1fr)",
+  gridTemplateRows: "var(--header-height) minmax(0, 1fr)",
   gridTemplateAreas: `
-        "sidebar header"
-        "sidebar main"
-    `,
+    "header header"
+    "sidebar main"
+  `,
   width: "100vw",
-  height: "100vh",
+  height: "100dvh",
+  vars: {
+    "--sidebar-width": "384px",
+    "--header-height": "56px",
+  },
   "@media": {
-    "screen and (min-width: 768px)": {
-      vars: {
-        "--sidebar-width": "300px",
-        "--header-height": "50px",
-      },
+    "screen and (max-width: 1024px)": {
+      vars: { "--sidebar-width": "320px" },
     },
     "screen and (max-width: 768px)": {
-      vars: {
-        "--sidebar-width": "100%",
-        "--header-height": "50px",
-      },
-      gridTemplateColumns: "1fr",
-      gridTemplateRows: "var(--header-height) 1fr",
+      vars: { "--header-height": "52px" },
+      gridTemplateColumns: "minmax(0, 1fr)",
       gridTemplateAreas: `
-                "header"
-                "main"
-            `,
+        "header"
+        "main"
+      `,
     },
   },
 });
 
 export const mainStyles = style({
   gridArea: "main",
-  height: "calc(100vh - var(--header-height))",
-  color: vars.color.cardForeground,
-  background: vars.color.background,
+  minHeight: 0,
+  // The whole pane scrolls, so a long mail is read at full height.
+  overflowY: "auto",
+  background: vars.color.canvas,
 });

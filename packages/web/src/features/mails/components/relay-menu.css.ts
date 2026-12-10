@@ -3,18 +3,34 @@ import { vars } from "../../../lib/theme.css";
 
 export const relayMenu = style({
   display: "flex",
-  alignItems: "center",
-  gap: 6,
+  flexDirection: "column",
+  alignItems: "flex-end",
+  gap: vars.space.s2,
+  "@media": {
+    "screen and (max-width: 768px)": { alignItems: "stretch" },
+  },
 });
 
-export const relayButton = style({
-  border: "none",
-  cursor: "pointer",
-  backgroundColor: vars.color.input,
-  color: vars.color.secondaryForeground,
-  padding: "0.4rem 0.7rem",
-  borderRadius: 6,
-  selectors: {
-    "&:disabled": { cursor: "not-allowed", opacity: 0.5 },
+export const relayButtons = style({
+  display: "flex",
+  gap: vars.space.s2,
+  "@media": {
+    "screen and (max-width: 768px)": {
+      display: "grid",
+      gridTemplateColumns: "repeat(auto-fit, minmax(0, 1fr))",
+    },
   },
+});
+
+export const relayNote = style({
+  fontSize: 12,
+  color: vars.color.ink2,
+  selectors: {
+    '&[data-ok="false"]': { color: vars.color.danger },
+  },
+});
+
+export const relayCode = style({
+  font: `400 12px ${vars.font.mono}`,
+  color: vars.color.ink,
 });

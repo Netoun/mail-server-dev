@@ -7,16 +7,16 @@ import { Sidebar } from "./sidebar";
 
 vi.mock("./sidebar.css", () => ({
   sidebarStyles: "",
-  sidebarHeader: "",
-  sidebarHeaderTitle: "",
+  sidebarBar: "",
   sidebarContent: "",
-  sidebarHeaderUnreadCount: "",
+  sidebarCount: "",
   sidebarOverlay: "",
   sidebarClose: "",
   sidebarSearch: "",
   sidebarSearchInput: "",
+  sidebarSearchRow: "",
 }));
-vi.mock("./delete-all-button.css", () => ({ deleteAllButton: "", markAllReadButton: "" }));
+vi.mock("./delete-all-button.css", () => ({ deleteAllButton: "" }));
 vi.mock("preact-iso", () => ({ useLocation: () => ({ url: "/", route: vi.fn() }) }));
 vi.mock("../mails/components/mails-list", () => ({ MailsList: () => null }));
 

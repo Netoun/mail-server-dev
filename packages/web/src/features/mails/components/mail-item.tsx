@@ -2,18 +2,22 @@ import { basePath } from "../../../lib/base-path";
 import { MailList, MailSummary } from "../../../types/mail.type";
 import {
   mailStyles,
-  mailHeader,
-  mailHeaderTop,
+  mailLink,
+  mailUnread,
   mailSender,
   mailDate,
   mailSubject,
+  mailTo,
+  mailToText,
+  mailAttachments,
   mailPreview,
   mailFadeOut,
 } from "./mail-item.css";
+import { ClipIcon } from "../../../lib/icons";
 import { useLocation } from "preact-iso";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { formatRelativeTimeFormat } from "../../../utils/date";
+import { formatListTime, isJustArrived } from "../../../utils/date";
 import { toSummary } from "../../../utils/recipients";
 import { useSidebarStore } from "../../../lib/sidebar-store";
 
@@ -30,9 +34,8 @@ export const MailItem = ({ mail }: MailItemProps) => {
     [location.url, mail.id],
   );
 
-  const date = formatRelativeTimeFormat({
-    date: new Date(mail.date),
-  });
+  const received = new Date(mail.date);
+  const date = formatListTime(received);
 
   const [deleting, setDeleting] = useState(false);
 
@@ -43,29 +46,49 @@ export const MailItem = ({ mail }: MailItemProps) => {
     return () => window.removeEventListener(eventName, onDelete);
   }, [mail.id]);
 
+  const href = `${basePath}/mail/${mail.id}`;
+  const attachments = mail.attachments?.length ?? 0;
+
+  // A real link: keyboard focus, Enter, middle-click and "open in new tab" all work. The
+  // LocationProvider routes the plain click.
   return (
     <li
-      key={mail.id}
       class={`${mailStyles} ${deleting ? mailFadeOut : ""}`}
       data-read={mail.is_read}
       data-active={isActive}
-      onClick={async () => {
-        location.route(`${basePath}/mail/${mail.id}`);
-        queryClient.setQueryData(["mails"], (old: MailList) =>
-          old.map((m) => (m.id === mail.id ? { ...m, is_read: true } : m)),
-        );
-        closeSidebar();
-      }}
+      data-new={!mail.is_read && isJustArrived(received)}
     >
-      <div class={mailHeader}>
-        <div class={mailHeaderTop}>
-          <span class={mailSender}>{mail.from_name ? mail.from_name : mail.from_address}</span>
-          <span class={mailDate}>{date}</span>
-        </div>
-        <span class={mailSubject}>{mail.subject}</span>
-        <span class={mailDate}>{toSummary(mail.to)}</span>
-      </div>
-      <span class={mailPreview}>{mail.text}</span>
+      <a
+        class={mailLink}
+        href={href}
+        aria-current={isActive ? "page" : undefined}
+        onClick={() => {
+          queryClient.setQueryData<MailList>(["mails"], (old) =>
+            old?.map((m) => (m.id === mail.id ? { ...m, is_read: true } : m)),
+          );
+          closeSidebar();
+        }}
+      >
+        <i class={mailUnread} />
+        <span class={mailSender}>{mail.from_name || mail.from_address}</span>
+        <time class={mailDate} dateTime={mail.date}>
+          {date}
+        </time>
+        <span class={mailSubject}>{mail.subject || "(no subject)"}</span>
+        <span class={mailTo}>
+          <span class={mailToText}>{toSummary(mail.to)}</span>
+          {attachments > 0 && (
+            <span
+              class={mailAttachments}
+              aria-label={`${attachments} attachment${attachments > 1 ? "s" : ""}`}
+            >
+              <ClipIcon size={13} />
+              {attachments}
+            </span>
+          )}
+        </span>
+        {mail.text && <span class={mailPreview}>{mail.text.replace(/\s+/g, " ").trim()}</span>}
+      </a>
     </li>
   );
 };

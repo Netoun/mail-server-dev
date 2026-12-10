@@ -1,5 +1,5 @@
 import { MailList } from "../../../types/mail.type";
-import { mailsListStyles } from "./mails-list.css";
+import { mailsListNote, mailsListStyles } from "./mails-list.css";
 import { MailItem } from "./mail-item";
 import { useEffect, useRef, useState } from "preact/hooks";
 
@@ -18,6 +18,13 @@ export const MailsList = ({ data, isLoading, error, emptyMessage }: MailsListPro
     setMails(data || []);
   }, [data]);
 
+  // "now" and the new-mail highlight depend on the clock: re-render every 30 s.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setTick((t) => t + 1), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
   useEffect(() => {
     const handler = (e: CustomEvent) => {
       const id = String(e.detail.id);
@@ -32,12 +39,9 @@ export const MailsList = ({ data, isLoading, error, emptyMessage }: MailsListPro
     };
   }, []);
 
-  if (isLoading) return <div style={{ textAlign: "center", padding: "2em" }}>Loading…</div>;
-  if (error)
-    return <div style={{ textAlign: "center", padding: "2em" }}>Error loading emails.</div>;
-
-  if (emptyMessage && mails.length === 0)
-    return <div style={{ textAlign: "center", padding: "2em" }}>{emptyMessage}</div>;
+  if (isLoading) return <p class={mailsListNote}>Loading…</p>;
+  if (error) return <p class={mailsListNote}>Could not load the mails.</p>;
+  if (mails.length === 0) return <p class={mailsListNote}>{emptyMessage ?? "No mail yet."}</p>;
 
   return (
     <ul class={mailsListStyles}>

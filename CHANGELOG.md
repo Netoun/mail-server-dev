@@ -6,9 +6,34 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The inbox list shows how many attachments a mail has, and says "No mail yet." when it is empty.
+- The home page shows the SMTP host and port with `docker-compose.yml` and `.env` snippets, each with a Copy button where the browser allows clipboard access (https or localhost).
+
+### Changed
+
+- New look for the web UI:
+  - A new mark and favicon: a mail stacked on a server unit.
+  - Geist and Geist Mono replace Exo 2, bundled with the app (no font CDN). The image gains about 147 KB of font files; a browser loads only the Latin ones, about 52 KB.
+  - The list and mail page are light, and the received mail is framed on a dark stage. Dark mode is unchanged in how it is chosen.
+- The header shows the SMTP port the server listens on and its version. Notify and Auto-open are toggle buttons instead of a settings menu.
+- The mail page shows the sender's name and address and the mail size, and no longer adds an invented "Signature" footer.
+- Headers is a fourth view next to HTML, Text and Source, with the header count. Download .eml is available in every view.
+- Attachments are download links showing name and size; the content type shows on hover.
+- List times read "now", then the time today, then the date, instead of "a few seconds ago". A mail stays highlighted during its first minute while unread.
+- The Delete all button reads "Delete all"; the browser notification title is "New mail".
+
 ### Fixed
 
+- The HTML body of a mail shows at its full height and the page scrolls, instead of a small box that scrolled on its own.
+- Mail rows are links: they take keyboard focus, open with Enter, and open in a new tab with a middle click.
+- Opening a mail updates its unread dot and the unread count in the tab title right away.
+- A mail deleted while open says so at once instead of loading for several seconds and then showing an error.
+- The theme menu closes on Escape and when its button is clicked again.
+- The "mail-server-dev" title in the header links back to the home page.
 - Opening or reloading a mail's address (`/mail/3`) answers 200 instead of 404, so proxies, monitoring and browser tools no longer report an error. A missing file (`/assets/missing.js`) or API path still answers 404.
+- The font is applied: Exo 2 was never loaded, so the UI fell back to the system font.
 
 ## [0.3.1] - 2026-12-05
 

@@ -1,45 +1,52 @@
-import { createTheme } from "@vanilla-extract/css";
-import { globalStyle } from "@vanilla-extract/css";
-import "@fontsource-variable/exo-2";
+import { createTheme, globalStyle } from "@vanilla-extract/css";
 
+// The values live in style.css (light on :root, dark on .dark); this contract names them for
+// the *.css.ts files. Spacing is one scale: every gap and padding uses a step of it.
 export const [themeClass, vars] = createTheme({
   color: {
-    background: "var(--background)",
-    foreground: "var(--foreground)",
-    card: "var(--card)",
-    cardForeground: "var(--card-foreground)",
-    popover: "var(--popover)",
-    popoverForeground: "var(--popover-foreground)",
-    primary: "var(--primary)",
-    primaryForeground: "var(--primary-foreground)",
-    secondary: "var(--secondary)",
-    secondaryForeground: "var(--secondary-foreground)",
-    muted: "var(--muted)",
-    mutedForeground: "var(--muted-foreground)",
+    canvas: "var(--canvas)",
+    surface: "var(--surface)",
+    surface2: "var(--surface-2)",
+    ink: "var(--ink)",
+    ink2: "var(--ink-2)",
+    line: "var(--line)",
+    lineStrong: "var(--line-strong)",
     accent: "var(--accent)",
-    accentForeground: "var(--accent-foreground)",
-    destructive: "var(--destructive)",
-    border: "var(--border)",
-    input: "var(--input)",
-    ring: "var(--ring)",
-    chart1: "var(--chart-1)",
-    chart2: "var(--chart-2)",
-    chart3: "var(--chart-3)",
-    chart4: "var(--chart-4)",
-    chart5: "var(--chart-5)",
-    sidebar: "var(--sidebar)",
-    sidebarForeground: "var(--sidebar-foreground)",
-    sidebarPrimary: "var(--sidebar-primary)",
-    sidebarPrimaryForeground: "var(--sidebar-primary-foreground)",
-    sidebarAccent: "var(--sidebar-accent)",
-    sidebarAccentForeground: "var(--sidebar-accent-foreground)",
-    sidebarBorder: "var(--sidebar-border)",
-    sidebarRing: "var(--sidebar-ring)",
+    accentLight: "var(--accent-light)",
+    accentWash: "var(--accent-wash)",
+    live: "var(--live)",
+    danger: "var(--danger)",
+    action: "var(--action)",
+    actionFg: "var(--action-fg)",
+    stage: "var(--stage)",
+    stageViolet: "var(--stage-violet)",
   },
+  space: {
+    s1: "4px",
+    s2: "8px",
+    s3: "12px",
+    s4: "16px",
+    s5: "24px",
+    s6: "32px",
+    s7: "48px",
+  },
+  font: {
+    sans: '"Geist Variable", ui-sans-serif, system-ui, sans-serif',
+    mono: '"Geist Mono Variable", ui-monospace, monospace',
+  },
+  radius: "8px",
 });
 
-globalStyle("body", {
-  fontFamily: "'Exo 2 Variable', sans-serif",
-  backgroundColor: "var(--background)",
-  color: "var(--foreground)",
+// The theme class sits on #app, so these rules use the contract only inside it.
+globalStyle(`.${themeClass}`, {
+  minHeight: "100dvh",
+  fontFamily: vars.font.sans,
+  fontSize: 14,
+  backgroundColor: vars.color.canvas,
+  color: vars.color.ink,
+  fontFeatureSettings: '"tnum"',
+});
+
+globalStyle(`.${themeClass} code, .${themeClass} kbd, .${themeClass} pre`, {
+  fontFamily: vars.font.mono,
 });

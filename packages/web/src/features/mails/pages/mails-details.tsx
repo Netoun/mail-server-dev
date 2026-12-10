@@ -1,62 +1,78 @@
 import { basePath } from "../../../lib/base-path";
 import { formatRecipients } from "../../../utils/recipients";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Mail, MailHeader } from "../../../types/mail.type";
+import { Mail, MailHeader, MailList } from "../../../types/mail.type";
 import {
-  mailDetailsContainer,
-  mailHeader,
-  mailMeta,
-  mailSignature,
-  mailFooter,
-  mailHeaderContent,
-  mailHeaderSubject,
-  mailHeaderReplyTo,
-  mailHeaderFrom,
-  mailHeaderSubjectContainer,
-  mailBodyContainer,
-  mailDeleteButton,
+  detailsPage,
+  detailsHead,
+  detailsSubject,
+  detailsMeta,
+  detailsSub,
+  detailsNote,
 } from "./mails-details.css";
-import dayjs from "dayjs";
+import { btnDanger, fieldLabel, mono } from "../../../lib/ui.css";
+import { TrashIcon } from "../../../lib/icons";
+import { formatReceived } from "../../../utils/date";
 import { useLocation } from "preact-iso";
-import { Attachments } from "../components/attachments";
+import { useEffect } from "preact/hooks";
+import { Attachments, formatFileSize } from "../components/attachments";
 import { MailBody, MailSource } from "../components/mail-body";
-import { MailHeaders } from "../components/mail-headers";
 import { RelayMenu } from "../components/relay-menu";
 import type { ServerConfig } from "../../home/pages/home-page";
-import { useState } from "preact/hooks";
 
 type MailDetailsProps = {
   id: string;
 };
 
+/** A deleted or unknown mail answers 404: it is not retried, so the page says so at once. */
+class NotFoundError extends Error {}
+
+const fetchJson = async <T,>(url: string): Promise<T> => {
+  const res = await fetch(url);
+  if (res.status === 404) throw new NotFoundError(url);
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  return res.json();
+};
+
+const retry = (count: number, error: Error) => !(error instanceof NotFoundError) && count < 3;
+
 export const MailDetails = ({ id }: MailDetailsProps) => {
   const queryClient = useQueryClient();
   const location = useLocation();
-  const [tab, setTab] = useState<"mail" | "headers">("mail");
   const { data, isLoading, error } = useQuery<Mail>({
     queryKey: ["mail", id],
-    queryFn: () => fetch(`api/mails/${id}`).then((res) => res.json()),
+    queryFn: () => fetchJson(`api/mails/${id}`),
+    retry,
   });
+
+  // Opening a mail marks it read on the server: mirror that in the list and the tab title.
+  useEffect(() => {
+    if (!data) return;
+    queryClient.setQueryData<MailList>(["mails"], (old) =>
+      old?.map((m) => (m.id === data.id && !m.is_read ? { ...m, is_read: true } : m)),
+    );
+  }, [data, queryClient]);
 
   const config = useQuery<ServerConfig>({
     queryKey: ["config"],
-    queryFn: () => fetch("api/config").then((res) => res.json()),
+    queryFn: () => fetchJson("api/config"),
   });
 
   const { data: source } = useQuery<MailSource>({
     queryKey: ["mail", id, "source"],
     queryFn: async () => {
       const res = await fetch(`api/mails/${id}/source`);
-      if (!res.ok) throw new Error("source not found");
+      if (!res.ok) throw new NotFoundError("source not found");
       const bytes = await res.arrayBuffer();
       return { id: Number(id), text: new TextDecoder().decode(bytes), size: bytes.byteLength };
     },
+    retry,
   });
 
   const headers = useQuery<MailHeader[]>({
     queryKey: ["mail", id, "headers"],
-    queryFn: () => fetch(`api/mails/${id}/headers`).then((res) => res.json()),
-    enabled: tab === "headers",
+    queryFn: () => fetchJson(`api/mails/${id}/headers`),
+    retry,
   });
 
   const deleteMail = useMutation({
@@ -71,129 +87,69 @@ export const MailDetails = ({ id }: MailDetailsProps) => {
     },
   });
 
-  if (isLoading)
-    return (
-      <div class={mailDetailsContainer} style={{ textAlign: "center", padding: "2em" }}>
-        Loading…
-      </div>
-    );
+  if (isLoading) return <p class={detailsNote}>Loading…</p>;
   if (error || !data)
     return (
-      <div class={mailDetailsContainer} style={{ textAlign: "center", padding: "2em" }}>
-        Error loading email.
-      </div>
+      <p class={detailsNote}>
+        {error instanceof NotFoundError
+          ? "This mail no longer exists. It was probably deleted."
+          : "Could not load this mail."}
+      </p>
     );
 
-  // Extract name and email
-  const fromMatch = data.from_address.match(/^(.*)<(.*)>$/);
-  const fromName = fromMatch ? fromMatch[1].trim() : data.from_address;
-  const fromEmail = fromMatch ? fromMatch[2].trim() : data.from_address;
+  const received = formatReceived(new Date(data.date));
 
   return (
-    <div class={mailDetailsContainer}>
-      <div class={mailHeader}>
-        <div class={mailHeaderContent}>
-          <span class={mailHeaderFrom}>
-            <strong>From :</strong> {fromName ?? fromEmail}
-          </span>
-          <span class={mailHeaderReplyTo}>
-            <strong>To :</strong> {formatRecipients(data.to)}
-          </span>
-          {data.cc.length > 0 && (
-            <span class={mailHeaderReplyTo}>
-              <strong>Cc :</strong> {formatRecipients(data.cc)}
-            </span>
-          )}
-          {data.bcc.length > 0 && (
-            <span class={mailHeaderReplyTo}>
-              <strong>Bcc :</strong> {formatRecipients(data.bcc)}
-            </span>
-          )}
-        </div>
-        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-          <RelayMenu mailId={id} enabled={config.data?.options.relay ?? false} />
-          <button class={mailDeleteButton} onClick={() => deleteMail.mutate()}>
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <path
-                d="M3 6h18"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-              <path
-                d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-              <path
-                d="M10 11v6"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-              <path
-                d="M14 11v6"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
+    <article class={detailsPage}>
+      <div class={detailsHead}>
+        <h1 class={detailsSubject}>{data.subject || "(no subject)"}</h1>
+        <RelayMenu mailId={id} enabled={config.data?.options.relay ?? false}>
+          <button type="button" class={btnDanger} onClick={() => deleteMail.mutate()}>
+            <TrashIcon />
+            Delete
           </button>
+        </RelayMenu>
+      </div>
+      <dl class={detailsMeta}>
+        <div>
+          <dt class={fieldLabel}>From</dt>
+          <dd>
+            {data.from_name || <span class={mono}>{data.from_address}</span>}
+            {data.from_name && <span class={detailsSub}>{data.from_address}</span>}
+          </dd>
         </div>
-      </div>
-      <div class={mailHeaderSubjectContainer}>
-        <span class={mailHeaderSubject}>
-          <strong>Subject :</strong> {data.subject}
-        </span>
-        <div class={mailMeta}>
-          <span>{dayjs(data.date).format("DD/MM/YYYY HH:mm")}</span>
+        <div>
+          <dt class={fieldLabel}>To</dt>
+          <dd class={mono}>{formatRecipients(data.to)}</dd>
         </div>
-      </div>
-      <div role="tablist" aria-label="Mail sections" style={{ display: "flex", gap: 6 }}>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "mail"}
-          onClick={() => setTab("mail")}
-        >
-          Mail
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "headers"}
-          onClick={() => setTab("headers")}
-        >
-          Headers
-        </button>
-      </div>
-      <div class={mailBodyContainer}>
-        {tab === "mail" ? (
-          <MailBody html={data.html} text={data.text} source={source} />
-        ) : headers.data ? (
-          <MailHeaders headers={headers.data} />
-        ) : (
-          <p>Loading…</p>
+        {data.cc.length > 0 && (
+          <div>
+            <dt class={fieldLabel}>Cc</dt>
+            <dd class={mono}>{formatRecipients(data.cc)}</dd>
+          </div>
         )}
-      </div>
+        {data.bcc.length > 0 && (
+          <div>
+            <dt class={fieldLabel}>Bcc</dt>
+            <dd class={mono}>{formatRecipients(data.bcc)}</dd>
+          </div>
+        )}
+        <div>
+          <dt class={fieldLabel}>Received</dt>
+          <dd>
+            <time dateTime={data.date}>{received.at}</time>
+            <span class={detailsSub}>{received.ago}</span>
+          </dd>
+        </div>
+        {source && (
+          <div>
+            <dt class={fieldLabel}>Size</dt>
+            <dd class={mono}>{formatFileSize(source.size)}</dd>
+          </div>
+        )}
+      </dl>
+      <MailBody html={data.html} text={data.text} source={source} headers={headers.data} />
       <Attachments attachments={data.attachments} />
-      <div class={mailFooter}>
-        <span>
-          <strong>Signature :</strong>
-        </span>
-        <div class={mailSignature}>{fromName.split(" ")[0]}</div>
-      </div>
-    </div>
+    </article>
   );
 };
