@@ -62,7 +62,7 @@ test("the Source view shows the raw message, and the .eml downloads", () => {
     />,
   );
 
-  fireEvent.click(screen.getByRole("button", { name: "Source 2.0 KB" }));
+  fireEvent.click(screen.getByRole("button", { name: "Source" }));
   expect(frame()).toBeNull();
   expect(document.querySelector("pre")?.textContent).toBe("Subject: Hi\r\n\r\nHi");
   const link = screen.getByRole("link", { name: "Download .eml" }) as HTMLAnchorElement;
@@ -123,12 +123,12 @@ test("device-width media queries are rewritten to width", () => {
   expect(rewriteDeviceWidth(viewport)).toBe(viewport);
 });
 
-test("Headers is one more view in the same switch, with its count", () => {
+test("Headers is one more view in the same switch", () => {
   render(
     <MailBody mailId={7} html="<p>Hi</p>" text="Hi" headers={[{ key: "Subject", value: "Hi" }]} />,
   );
 
-  fireEvent.click(screen.getByRole("button", { name: "Headers 1" }));
+  fireEvent.click(screen.getByRole("button", { name: "Headers" }));
   expect(frame()).toBeNull();
   expect(screen.getByText("Subject")).toBeTruthy();
   expect(screen.queryByLabelText("Preview width")).toBeNull();

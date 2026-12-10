@@ -15,7 +15,7 @@ import {
   widthSelect,
 } from "./mail-body.css";
 import { DownloadIcon } from "../../../lib/icons";
-import { btnOutline, segment, segmentCount, segmented, stage } from "../../../lib/ui.css";
+import { btnOutline, segment, segmented } from "../../../lib/ui.css";
 
 export type MailSource = { id: number; text: string; size: number };
 
@@ -36,9 +36,6 @@ const WIDTHS = ["100%", "1440", "1024", "768", "425", "375", "320"];
 // Media queries on device-width ignore the iframe size, so they are rewritten to width.
 export const rewriteDeviceWidth = (html: string) =>
   html.replace(/\(\s*((?:min-|max-)?)device-width/g, "($1width");
-
-const formatSize = (bytes: number) =>
-  bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
 
 // Mail HTML is untrusted, so it renders in a sandboxed iframe: no script runs and links open in
 // a new tab. allow-same-origin without allow-scripts only lets the inbox read the content height.
@@ -106,7 +103,7 @@ export const MailBody = ({ mailId, html, text, source, headers }: MailBodyProps)
             aria-pressed={view === "source"}
             onClick={() => setChosen("source")}
           >
-            Source {source && <small class={segmentCount}>{formatSize(source.size)}</small>}
+            Source
           </button>
           <button
             type="button"
@@ -114,7 +111,7 @@ export const MailBody = ({ mailId, html, text, source, headers }: MailBodyProps)
             aria-pressed={view === "headers"}
             onClick={() => setChosen("headers")}
           >
-            Headers {headers && <small class={segmentCount}>{headers.length}</small>}
+            Headers
           </button>
         </div>
         <span class={toolbarSpacer} />
@@ -148,7 +145,7 @@ export const MailBody = ({ mailId, html, text, source, headers }: MailBodyProps)
           </div>
         )
       ) : view === "html" ? (
-        <section class={`${stage} ${frameStage}`} aria-label="Rendered mail, sandboxed">
+        <section class={frameStage} aria-label="Rendered mail, sandboxed">
           <div class={frameScroller}>
             <iframe
               ref={frame}

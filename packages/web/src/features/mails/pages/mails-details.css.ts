@@ -23,10 +23,10 @@ export const detailsHead = style({
 export const detailsSubject = style({
   flex: 1,
   margin: 0,
-  font: `500 32px/1.15 ${vars.font.sans}`,
-  letterSpacing: "-0.025em",
+  font: `500 24px/1.25 ${vars.font.sans}`,
+  letterSpacing: "-0.02em",
   overflowWrap: "anywhere",
-  "@media": { "screen and (max-width: 768px)": { fontSize: 24 } },
+  "@media": { "screen and (max-width: 768px)": { fontSize: 20 } },
 });
 
 export const detailsMeta = style({

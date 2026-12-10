@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Every row of the mail list sits on a light tint, read or not.
+- The mail preview sits on a flat dark field instead of a violet gradient, the subject is smaller,
+  and the Source and Headers tabs lose their size and count (the size stays in the mail details).
+- Notify and Auto-open show a tinted background when they are on.
 - The view (HTML, Text, Source, Headers) and the preview width carry over from one mail to the next.
 
 ### Fixed
@@ -17,6 +21,8 @@ All notable changes to this project are documented here. The format follows
 - Opening another mail keeps the current one on screen until the next one has loaded, instead of
   flashing "Loading…" and rebuilding the preview.
 - The mail list no longer shows "No mail yet." for a frame before its mails on load.
+- The header's green dot follows the event stream: it turns grey with "Offline" when the connection
+  to the server is lost, and the list reloads once it is back.
 
 ## [0.5.0] - 2026-12-10
 

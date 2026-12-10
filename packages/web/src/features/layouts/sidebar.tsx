@@ -21,6 +21,7 @@ import { useLocation } from "preact-iso";
 import { onNewMail } from "../../lib/new-mail";
 import { useSettingsStore } from "../../lib/settings-store";
 import { useSidebarStore } from "../../lib/sidebar-store";
+import { useLiveStore } from "../../lib/live-store";
 import { apiFetch, authQueryKey } from "../../lib/api";
 
 export function Sidebar() {
@@ -66,8 +67,14 @@ export function Sidebar() {
       refresh();
       queryClient.invalidateQueries({ queryKey: ["mail"] });
     });
+    // After a lost connection (server restart), reload the list: mail may have come in meanwhile.
+    es.addEventListener("open", () => {
+      if (!useLiveStore.getState().live) refresh();
+      useLiveStore.setState({ live: true });
+    });
     // A 401 closes the stream for good (session ended): re-check whether to show the login page.
     es.addEventListener("error", () => {
+      useLiveStore.setState({ live: false });
       if (es.readyState === EventSource.CLOSED)
         void queryClient.invalidateQueries({ queryKey: authQueryKey });
     });

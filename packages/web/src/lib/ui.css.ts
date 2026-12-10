@@ -6,6 +6,7 @@ const btn = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
+  flexShrink: 0,
   gap: vars.space.s2,
   height: 32,
   padding: `0 ${vars.space.s3}`,
@@ -43,7 +44,7 @@ export const btnGhost = style([
     color: vars.color.ink2,
     selectors: {
       "&:hover:not(:disabled)": { background: vars.color.surface2, color: vars.color.ink },
-      '&[aria-pressed="true"]': { color: vars.color.ink },
+      '&[aria-pressed="true"]': { color: vars.color.ink, background: vars.color.accentWash },
     },
   },
 ]);
@@ -94,11 +95,6 @@ export const segment = style({
   },
 });
 
-export const segmentCount = style({
-  font: `400 12px/1 ${vars.font.mono}`,
-  color: vars.color.ink2,
-});
-
 export const pill = style({
   display: "inline-flex",
   alignItems: "center",
@@ -112,12 +108,13 @@ export const pill = style({
   whiteSpace: "nowrap",
 });
 
+/** Green while the event stream is connected, grey while it reconnects. */
 export const liveDot = style({
   width: 7,
   height: 7,
   borderRadius: "50%",
-  background: vars.color.live,
-  boxShadow: `0 0 0 3px color-mix(in oklab, ${vars.color.live} 22%, transparent)`,
+  background: vars.color.ink2,
+  selectors: { '[data-live="true"] > &': { background: vars.color.live } },
 });
 
 export const fieldLabel = style({

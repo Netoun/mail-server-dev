@@ -10,7 +10,6 @@ vi.mock("./lib/ui.css", () => ({
   iconBtn: "",
   segmented: "",
   segment: "",
-  segmentCount: "",
   pill: "",
   liveDot: "",
   fieldLabel: "",
