@@ -21,6 +21,7 @@ import { useLocation } from "preact-iso";
 import { onNewMail } from "../../lib/new-mail";
 import { useSettingsStore } from "../../lib/settings-store";
 import { useSidebarStore } from "../../lib/sidebar-store";
+import { apiFetch, authQueryKey } from "../../lib/api";
 
 export function Sidebar() {
   const queryClient = useQueryClient();
@@ -29,16 +30,16 @@ export function Sidebar() {
   locationRef.current = location;
   const { data, isLoading, error } = useQuery<MailList>({
     queryKey: ["mails"],
-    queryFn: () => fetch("api/mails?summary=true").then((res) => res.json()),
+    queryFn: () => apiFetch("api/mails?summary=true").then((res) => res.json()),
   });
 
   const deleteAll = useMutation({
-    mutationFn: () => fetch("api/mails", { method: "DELETE" }),
+    mutationFn: () => apiFetch("api/mails", { method: "DELETE" }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["mails"] }),
   });
 
   const markAllRead = useMutation({
-    mutationFn: () => fetch("api/mails/read-all", { method: "PATCH" }),
+    mutationFn: () => apiFetch("api/mails/read-all", { method: "PATCH" }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["mails"] }),
   });
 
@@ -64,6 +65,11 @@ export function Sidebar() {
     es.addEventListener("delete", () => {
       refresh();
       queryClient.invalidateQueries({ queryKey: ["mail"] });
+    });
+    // A 401 closes the stream for good (session ended): re-check whether to show the login page.
+    es.addEventListener("error", () => {
+      if (es.readyState === EventSource.CLOSED)
+        void queryClient.invalidateQueries({ queryKey: authQueryKey });
     });
     return () => es.close();
   }, [queryClient]);

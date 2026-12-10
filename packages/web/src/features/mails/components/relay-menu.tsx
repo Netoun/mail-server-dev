@@ -3,6 +3,7 @@ import { useState } from "preact/hooks";
 import { SendIcon } from "../../../lib/icons";
 import { btnOutline } from "../../../lib/ui.css";
 import { relayButtons, relayCode, relayMenu, relayNote } from "./relay-menu.css";
+import { apiFetch } from "../../../lib/api";
 
 type RelayMenuProps = {
   mailId: string;
@@ -19,7 +20,7 @@ export const RelayMenu = ({ mailId, enabled, children }: RelayMenuProps) => {
   const relay = async (relayTo?: string) => {
     const suffix = relayTo ? `/${encodeURIComponent(relayTo)}` : "";
     try {
-      const res = await fetch(`api/mails/${mailId}/relay${suffix}`, { method: "POST" });
+      const res = await apiFetch(`api/mails/${mailId}/relay${suffix}`, { method: "POST" });
       if (res.ok) {
         setStatus({ ok: true, message: `Relayed${relayTo ? ` to ${relayTo}` : ""}` });
       } else {

@@ -19,6 +19,7 @@ import { Attachments, formatFileSize } from "../components/attachments";
 import { MailBody, MailSource } from "../components/mail-body";
 import { RelayMenu } from "../components/relay-menu";
 import type { ServerConfig } from "../../home/pages/home-page";
+import { apiFetch } from "../../../lib/api";
 
 type MailDetailsProps = {
   id: string;
@@ -28,7 +29,7 @@ type MailDetailsProps = {
 class NotFoundError extends Error {}
 
 const fetchJson = async <T,>(url: string): Promise<T> => {
-  const res = await fetch(url);
+  const res = await apiFetch(url);
   if (res.status === 404) throw new NotFoundError(url);
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
   return res.json();
@@ -61,7 +62,7 @@ export const MailDetails = ({ id }: MailDetailsProps) => {
   const { data: source } = useQuery<MailSource>({
     queryKey: ["mail", id, "source"],
     queryFn: async () => {
-      const res = await fetch(`api/mails/${id}/source`);
+      const res = await apiFetch(`api/mails/${id}/source`);
       if (!res.ok) throw new NotFoundError("source not found");
       const bytes = await res.arrayBuffer();
       return { id: Number(id), text: new TextDecoder().decode(bytes), size: bytes.byteLength };
@@ -77,7 +78,7 @@ export const MailDetails = ({ id }: MailDetailsProps) => {
 
   const deleteMail = useMutation({
     mutationFn: () =>
-      fetch(`api/mails/${id}`, {
+      apiFetch(`api/mails/${id}`, {
         method: "DELETE",
       }),
     onSuccess: () => {

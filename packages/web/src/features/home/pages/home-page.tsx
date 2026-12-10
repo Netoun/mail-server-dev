@@ -18,6 +18,7 @@ import {
   homeTitle,
   homeValue,
 } from "./home-page.css";
+import { apiFetch } from "../../../lib/api";
 
 export type ServerConfig = {
   version: string;
@@ -98,7 +99,7 @@ function Snippet({ name, code }: { name: string; code: string }) {
 export function Home() {
   const { data } = useQuery<ServerConfig>({
     queryKey: ["config"],
-    queryFn: () => fetch("api/config").then((res) => res.json()),
+    queryFn: () => apiFetch("api/config").then((res) => res.json()),
   });
   const host = window.location.hostname || "localhost";
   const port = data?.smtpPort ?? "1025";

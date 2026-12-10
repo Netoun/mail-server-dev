@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A login page with a session cookie when `WEB_USER` and `WEB_PASS` are set, and a sign-out button.
+  The API still accepts HTTP Basic. `WEB_AUTH=basic` keeps the browser's Basic dialog instead.
+
+### Changed
+
+- With `WEB_USER` and `WEB_PASS` set, the UI files (not the mail) load without credentials so the
+  login page can show, and the browser's own requests get a 401 without a Basic challenge.
+
 ## [0.4.0] - 2026-12-10
 
 ### Added

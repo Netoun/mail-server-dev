@@ -3,7 +3,7 @@ import { useThemeStore } from "../../lib/theme-store";
 import { useSettingsStore } from "../../lib/settings-store";
 import { useSidebarStore } from "../../lib/sidebar-store";
 import { basePath } from "../../lib/base-path";
-import { BellIcon, Mark, MenuIcon, OpenIcon } from "../../lib/icons";
+import { BellIcon, Mark, MenuIcon, OpenIcon, SignOutIcon } from "../../lib/icons";
 import { btnGhost, iconBtn, liveDot, pill } from "../../lib/ui.css";
 import type { ServerConfig } from "../home/pages/home-page";
 import { ThemeDropdown } from "./theme-dropdown";
@@ -18,14 +18,23 @@ import {
   wordmark,
   wordmarkSuffix,
 } from "./header.css";
+import { apiFetch, authQueryKey, queryClient, useAuth } from "../../lib/api";
+
+async function signOut() {
+  await fetch("api/logout", { method: "POST" });
+  // The login page replaces the inbox first, then the mail it had loaded leaves the cache.
+  await queryClient.invalidateQueries({ queryKey: authQueryKey });
+  queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== authQueryKey[0] });
+}
 
 export function Header() {
+  const { data: auth } = useAuth();
   const { theme, setTheme, resolvedTheme } = useThemeStore();
   const { notifications, openNewMail, setNotifications, setOpenNewMail } = useSettingsStore();
   const toggleSidebar = useSidebarStore((s) => s.toggleSidebar);
   const { data: config } = useQuery<ServerConfig>({
     queryKey: ["config"],
-    queryFn: () => fetch("api/config").then((res) => res.json()),
+    queryFn: () => apiFetch("api/config").then((res) => res.json()),
   });
 
   return (
@@ -73,6 +82,17 @@ export function Header() {
           <span class={toggleLabel}>Auto-open</span>
         </button>
         <ThemeDropdown theme={theme} setTheme={setTheme} resolvedTheme={resolvedTheme} />
+        {auth?.mode === "session" && (
+          <button
+            type="button"
+            class={`${btnGhost} ${iconBtn}`}
+            aria-label="Sign out"
+            title="Sign out"
+            onClick={() => void signOut()}
+          >
+            <SignOutIcon />
+          </button>
+        )}
         {config && <span class={version}>v{config.version}</span>}
       </div>
     </header>
