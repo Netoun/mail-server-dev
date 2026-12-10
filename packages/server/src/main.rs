@@ -1046,6 +1046,30 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn test_client_routes_get_200_and_missing_files_404() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(RestServer::new(db_path, sender));
+        for uri in ["/mail/3", "/mail/3/", "/anything"] {
+            let (status, _) = status_with_auth(&server, uri, None).await;
+            assert_eq!(status, axum::http::StatusCode::OK, "{uri}");
+        }
+        for uri in ["/assets/missing.js", "/favicon.ico", "/api/unknown", "/api"] {
+            let (status, _) = status_with_auth(&server, uri, None).await;
+            assert_eq!(status, axum::http::StatusCode::NOT_FOUND, "{uri}");
+        }
+
+        // Under BASE_PATHNAME the same rules apply after the prefix.
+        let (_prefixed_dir, db_path) = setup_test_db();
+        let (sender, _) = broadcast::channel(4);
+        let prefixed = Arc::new(RestServer::new(db_path, sender).with_base_pathname("/inbox"));
+        let (status, _) = status_with_auth(&prefixed, "/inbox/mail/3", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let (status, _) = status_with_auth(&prefixed, "/inbox/api/unknown", None).await;
+        assert_eq!(status, axum::http::StatusCode::NOT_FOUND);
+    }
+
     #[test]
     fn test_base_href_follows_the_base_pathname() {
         let index = r#"<head><base href="/" /><link href="./a.css"></head>"#;

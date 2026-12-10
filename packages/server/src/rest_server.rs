@@ -256,11 +256,17 @@ impl RestServer {
                 async move { spa_fallback(&base).await }
             }
         };
+        // A path no file matches is a client route (`/mail/3`) and gets `index.html` with 200.
+        // `fallback`, unlike `not_found_service`, keeps that status; `spa_fallback_status` still
+        // answers 404 for a missing asset or API path.
         let static_files = ServeDir::new(&static_path)
             .append_index_html_on_directories(false)
-            .not_found_service(service_fn(move |_req: Request| {
+            .fallback(service_fn(move |req: Request| {
                 let base = base.clone();
-                async move { Ok::<_, Infallible>(spa_fallback(&base).await.into_response()) }
+                async move {
+                    let status = spa_fallback_status(req.uri().path());
+                    Ok::<_, Infallible>((status, spa_fallback(&base).await).into_response())
+                }
             }));
 
         let web_auth = self.web_auth.clone().map(Arc::new);
@@ -1015,6 +1021,21 @@ pub(crate) fn with_base_href(index_html: &str, base_pathname: &str) -> String {
         &format!("<base href=\"{base_pathname}/\""),
         1,
     )
+}
+
+/// 200 for a client route of the web UI, 404 for a path that names a file (its last segment has
+/// an extension, like `/assets/app.js`) or the API.
+pub(crate) fn spa_fallback_status(path: &str) -> StatusCode {
+    let is_api = path == "/api" || path.starts_with("/api/");
+    let names_a_file = path
+        .rsplit('/')
+        .next()
+        .is_some_and(|last| last.contains('.'));
+    if is_api || names_a_file {
+        StatusCode::NOT_FOUND
+    } else {
+        StatusCode::OK
+    }
 }
 
 async fn spa_fallback(base_pathname: &str) -> Html<String> {

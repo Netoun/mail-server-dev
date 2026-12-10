@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Opening or reloading a mail's address (`/mail/3`) answers 200 instead of 404, so proxies, monitoring and browser tools no longer report an error. A missing file (`/assets/missing.js`) or API path still answers 404.
+
 ## [0.3.1] - 2026-12-05
 
 ### Changed
