@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { TargetedSubmitEvent } from "preact";
 import { queryClient } from "../../lib/api";
 import { Mark } from "../../lib/icons";
@@ -18,9 +18,19 @@ import {
   loginTitle,
 } from "./login-page.css";
 
+/** A short horizontal shake on a wrong password, unless the user asked for less motion. */
+function shake(element: HTMLElement | null) {
+  if (!element || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  element.animate(
+    [0, -6, 5, -3, 2, 0].map((x) => ({ transform: `translateX(${x}px)` })),
+    { duration: 320, easing: "ease-out" },
+  );
+}
+
 export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const cardRef = useRef<HTMLElement>(null);
   // The inbox's unread count leaves with it.
   useEffect(() => {
     document.title = "mail-server-dev";
@@ -42,6 +52,7 @@ export function LoginPage() {
         await queryClient.invalidateQueries();
         return;
       }
+      if (res.status === 401) shake(cardRef.current);
       setError(
         res.status === 401 ? "Wrong username or password." : `Sign-in failed (${res.status}).`,
       );
@@ -54,7 +65,7 @@ export function LoginPage() {
 
   return (
     <main class={loginRoot}>
-      <section class={loginCard} aria-labelledby="login-title">
+      <section ref={cardRef} class={loginCard} aria-labelledby="login-title">
         <div class={loginBrand}>
           <Mark />
           <span>

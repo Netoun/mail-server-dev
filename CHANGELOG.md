@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format follows
 
 - A login page with a session cookie when `WEB_USER` and `WEB_PASS` are set, and a sign-out button.
   The API still accepts HTTP Basic. `WEB_AUTH=basic` keeps the browser's Basic dialog instead.
+  The page fades in and shakes on a wrong password, both off with reduced motion.
 
 ### Changed
 

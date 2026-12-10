@@ -1,4 +1,4 @@
-import { style } from "@vanilla-extract/css";
+import { keyframes, style } from "@vanilla-extract/css";
 import { vars } from "../../lib/theme.css";
 
 export const loginRoot = style({
@@ -8,7 +8,17 @@ export const loginRoot = style({
   padding: vars.space.s4,
 });
 
+const rise = keyframes({
+  from: { opacity: 0, transform: "translateY(8px)" },
+  to: { opacity: 1, transform: "none" },
+});
+
 export const loginCard = style({
+  "@media": {
+    "(prefers-reduced-motion: no-preference)": {
+      animation: `${rise} 0.35s cubic-bezier(0.22, 1, 0.36, 1) both`,
+    },
+  },
   display: "flex",
   flexDirection: "column",
   gap: vars.space.s3,
