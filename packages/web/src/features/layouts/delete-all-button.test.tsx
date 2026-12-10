@@ -16,7 +16,7 @@ afterEach(() => {
 test("the first click asks for confirmation without deleting", () => {
   const onConfirm = vi.fn();
   render(<DeleteAllButton onConfirm={onConfirm} />);
-  fireEvent.click(screen.getByRole("button", { name: "Delete all emails" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete all" }));
   expect(onConfirm).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Click again to confirm" })).toBeTruthy();
 });
@@ -30,7 +30,7 @@ test("a second click within 2 s deletes", () => {
   });
   fireEvent.click(screen.getByRole("button"));
   expect(onConfirm).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole("button", { name: "Delete all emails" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Delete all" })).toBeTruthy();
 });
 
 test("the request expires after 2 s", () => {
@@ -40,7 +40,7 @@ test("the request expires after 2 s", () => {
   act(() => {
     vi.advanceTimersByTime(2100);
   });
-  expect(screen.getByRole("button", { name: "Delete all emails" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Delete all" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button"));
   expect(onConfirm).not.toHaveBeenCalled();
 });

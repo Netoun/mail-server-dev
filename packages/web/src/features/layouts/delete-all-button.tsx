@@ -32,7 +32,7 @@ export const DeleteAllButton = ({ onConfirm }: DeleteAllButtonProps) => {
 
   return (
     <button type="button" class={deleteAllButton} data-armed={armed} onClick={handleClick}>
-      {armed ? "Click again to confirm" : "Delete all emails"}
+      {armed ? "Click again to confirm" : "Delete all"}
     </button>
   );
 };

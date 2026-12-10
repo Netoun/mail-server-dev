@@ -1,59 +1,62 @@
 import { style } from "@vanilla-extract/css";
 import { vars } from "../../../lib/theme.css";
 
-export const mailFrame = style({
-  width: "100%",
-  minHeight: 200,
-  border: 0,
-  borderRadius: 6,
-  // Mail HTML is written for a white page, whatever the inbox theme.
-  backgroundColor: "#ffffff",
-  colorScheme: "light",
+export const toolbar = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: vars.space.s2,
 });
 
-// A fixed width wider than the panel scrolls sideways instead of being clamped to it.
+export const toolbarSpacer = style({ flex: 1 });
+
+export const widthSelect = style({
+  appearance: "auto",
+  paddingRight: vars.space.s2,
+  "@media": { "screen and (max-width: 768px)": { display: "none" } },
+});
+
+/** The dark stage: the mail is framed in the middle, as it was sent. */
+export const frameStage = style({
+  padding: vars.space.s6,
+  "@media": { "screen and (max-width: 768px)": { padding: vars.space.s2 } },
+});
+
+// A fixed width wider than the stage scrolls sideways instead of being clamped to it.
 export const frameScroller = style({
   minWidth: 0,
   overflowX: "auto",
+  display: "flex",
+  justifyContent: "safe center",
+});
+
+export const mailFrame = style({
+  display: "block",
+  flex: "none",
+  minHeight: 120,
+  border: 0,
+  borderRadius: vars.radius,
+  // Mail HTML is written for a white page, whatever the inbox theme.
+  backgroundColor: "#ffffff",
+  colorScheme: "light",
+  boxShadow: "0 24px 48px -12px rgb(8 6 20 / 0.55), 0 2px 6px rgb(8 6 20 / 0.3)",
+});
+
+export const panel = style({
+  margin: 0,
+  padding: vars.space.s5,
+  borderRadius: 12,
+  background: vars.color.surface,
 });
 
 export const mailText = style({
-  margin: 0,
   fontFamily: "inherit",
-  fontSize: 15,
+  fontSize: 14,
   lineHeight: 1.7,
   whiteSpace: "pre-wrap",
   overflowWrap: "anywhere",
 });
 
-export const viewSwitch = style({
-  display: "flex",
-  gap: 6,
+export const mailSource = style({
+  font: `400 12px/1.7 ${vars.font.mono}`,
 });
-
-export const viewButton = style({
-  padding: "0.25rem 0.75rem",
-  backgroundColor: "transparent",
-  border: `1px solid ${vars.color.border}`,
-  borderRadius: 4,
-  color: vars.color.foreground,
-  cursor: "pointer",
-  selectors: {
-    '&[aria-pressed="true"]': {
-      backgroundColor: vars.color.primary,
-      borderColor: vars.color.primary,
-      color: vars.color.primaryForeground,
-    },
-    "&:disabled": {
-      cursor: "not-allowed",
-      opacity: 0.5,
-    },
-  },
-});
-
-export const widthSelect = style([
-  viewButton,
-  {
-    marginLeft: "auto",
-  },
-]);

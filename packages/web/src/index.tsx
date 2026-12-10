@@ -3,12 +3,15 @@ import { LocationProvider, Router, Route } from "preact-iso";
 
 import { Home } from "./features/home/pages/home-page";
 import { NotFound } from "./features/errors/404-page";
+// Fonts are bundled, not fetched from a CDN: the inbox runs offline. They are imported here,
+// not from a *.css.ts file, whose side-effect imports vanilla-extract drops at build time.
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
 import "./style.css";
 import { Container } from "./features/layouts/container";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { themeClass } from "./lib/theme.css";
 
-import "./lib/theme.css.ts";
 import { MailDetails } from "./features/mails/pages/mails-details";
 import { useEffect } from "preact/hooks";
 import { basePath } from "./lib/base-path";
@@ -19,11 +22,9 @@ const queryClient = new QueryClient();
 function ThemeEffect() {
   const { resolvedTheme } = useThemeStore();
   useEffect(() => {
-    const app = document.querySelector("#app");
-    if (!app) return;
-    app.classList.remove("light", "dark");
-    app.classList.add(themeClass);
-    app.classList.add(resolvedTheme);
+    const root = document.documentElement;
+    root.classList.remove("light", "dark");
+    root.classList.add(themeClass, resolvedTheme);
   }, [resolvedTheme]);
   return null;
 }

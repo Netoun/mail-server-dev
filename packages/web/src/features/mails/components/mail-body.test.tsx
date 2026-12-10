@@ -5,12 +5,16 @@ import { afterEach, expect, test, vi } from "vite-plus/test";
 import { MailBody, rewriteDeviceWidth } from "./mail-body";
 
 // Class names are irrelevant here, and vanilla-extract output is not built in the test run.
+vi.mock("./mail-headers.css", () => ({ headerKey: "", headersTable: "", headerValue: "" }));
 vi.mock("./mail-body.css", () => ({
   frameScroller: "",
+  frameStage: "",
   mailFrame: "",
+  mailSource: "",
   mailText: "",
-  viewButton: "",
-  viewSwitch: "",
+  panel: "",
+  toolbar: "",
+  toolbarSpacer: "",
   widthSelect: "",
 }));
 
@@ -48,7 +52,7 @@ test("the Text button is disabled when the mail has no text, and the HTML shows"
   expect(frame()).not.toBeNull();
 });
 
-test("the Source tab shows the raw message, its size and a Download link", () => {
+test("the Source view shows the raw message and its size, and the .eml downloads", () => {
   render(
     <MailBody
       html="<p>Hi</p>"
@@ -57,16 +61,16 @@ test("the Source tab shows the raw message, its size and a Download link", () =>
     />,
   );
 
-  fireEvent.click(screen.getByText("Source (2.0 KB)"));
+  fireEvent.click(screen.getByRole("button", { name: "Source 2.0 KB" }));
   expect(frame()).toBeNull();
   expect(document.querySelector("pre")?.textContent).toBe("Subject: Hi\r\n\r\nHi");
-  const link = screen.getByText("Download") as HTMLAnchorElement;
+  const link = screen.getByRole("link", { name: "Download .eml" }) as HTMLAnchorElement;
   expect(link.getAttribute("href")).toBe("api/mails/7/download");
 });
 
 test("without a source there is no Source tab", () => {
   render(<MailBody html="<p>Hi</p>" text="Hi" />);
-  expect(screen.queryByText(/Source/)).toBeNull();
+  expect(screen.queryByRole("button", { name: /Source/ })).toBeNull();
 });
 
 test("the width selector offers the fixed widths and defaults to 100%", () => {
@@ -113,4 +117,13 @@ test("device-width media queries are rewritten to width", () => {
   );
   const viewport = '<meta name="viewport" content="width=device-width">';
   expect(rewriteDeviceWidth(viewport)).toBe(viewport);
+});
+
+test("Headers is one more view in the same switch, with its count", () => {
+  render(<MailBody html="<p>Hi</p>" text="Hi" headers={[{ key: "Subject", value: "Hi" }]} />);
+
+  fireEvent.click(screen.getByRole("button", { name: "Headers 1" }));
+  expect(frame()).toBeNull();
+  expect(screen.getByText("Subject")).toBeTruthy();
+  expect(screen.queryByLabelText("Preview width")).toBeNull();
 });

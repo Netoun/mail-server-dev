@@ -2,134 +2,103 @@ import { style } from "@vanilla-extract/css";
 import { vars } from "../../lib/theme.css";
 
 export const sidebarStyles = style({
-  backgroundColor: "var(--sidebar)",
-  color: "var(--sidebar-foreground)",
-  height: "100vh",
-  borderRight: `1px solid ${vars.color.border}`,
+  gridArea: "sidebar",
+  minHeight: 0,
+  display: "flex",
+  flexDirection: "column",
+  padding: `${vars.space.s4} ${vars.space.s2} 0`,
+  background: vars.color.surface,
+  color: vars.color.ink,
   "@media": {
     "screen and (max-width: 768px)": {
       position: "fixed",
-      top: 0,
-      left: 0,
-      height: "100vh",
-      width: "var(--sidebar-width)",
+      inset: "0 auto 0 0",
+      width: "min(384px, 88vw)",
       zIndex: 1001,
-      background: "var(--background, #fff)",
-      boxShadow: "2px 0 8px rgba(0,0,0,0.08)",
-      transition: "transform 0.25s",
+      boxShadow: "8px 0 32px rgb(0 0 0 / 0.16)",
+      transition: "transform 0.25s cubic-bezier(.16,1,.3,1)",
       transform: "translateX(-100%)",
-      selectors: {
-        '&[data-open="true"]': {
-          transform: "translateX(0)",
-        },
-      },
+      selectors: { '&[data-open="true"]': { transform: "none" } },
     },
   },
 });
 
 export const sidebarOverlay = style({
   display: "none",
-  transition: "opacity 0.2s",
-  opacity: 0,
   "@media": {
     "screen and (max-width: 768px)": {
       display: "block",
       position: "fixed",
       inset: 0,
-      background: "rgba(0,0,0,0.35)",
       zIndex: 1000,
-    },
-  },
-  selectors: {
-    '&[data-open="true"]': {
-      opacity: 1,
-      pointerEvents: "auto",
-    },
-    '&[data-open="false"]': {
-      opacity: 0,
-      pointerEvents: "none",
-    },
-  },
-});
-
-export const sidebarHeader = style({
-  height: "var(--header-height)",
-  padding: "0 1.25rem",
-  display: "flex",
-  alignItems: "center",
-  fontWeight: 600,
-  borderBottom: `1px solid ${vars.color.border}`,
-  justifyContent: "space-between",
-});
-
-export const sidebarHeaderTitle = style({
-  fontSize: "1.2rem",
-  fontWeight: 600,
-  color: vars.color.cardForeground,
-  display: "flex",
-  alignItems: "center",
-  gap: "0.5rem",
-});
-
-export const sidebarSearch = style({
-  padding: "0.5rem 1rem",
-  borderBottom: `1px solid ${vars.color.border}`,
-});
-
-export const sidebarSearchInput = style({
-  width: "100%",
-  boxSizing: "border-box",
-  padding: "0.4rem 0.6rem",
-  border: `1px solid ${vars.color.border}`,
-  borderRadius: 6,
-  background: "transparent",
-  color: "inherit",
-  font: "inherit",
-});
-
-export const sidebarContent = style({
-  maxHeight: "calc(100vh - var(--header-height) - 3.25rem)",
-  overflowY: "auto",
-});
-
-export const sidebarHeaderUnreadCount = style({
-  backgroundColor: vars.color.primary,
-  color: vars.color.primaryForeground,
-  borderRadius: "50%",
-  width: "1.25rem",
-  height: "1.25rem",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  fontSize: "0.75rem",
-});
-
-export const sidebarBurger = style({
-  display: "none",
-  background: "none",
-  border: "none",
-  padding: 8,
-  marginRight: 12,
-  alignItems: "center",
-  cursor: "pointer",
-  "@media": {
-    "screen and (max-width: 768px)": {
-      display: "inline-flex",
+      background: "rgb(0 0 0 / 0.35)",
+      transition: "opacity 0.2s",
+      selectors: {
+        '&[data-open="true"]': { opacity: 1 },
+        '&[data-open="false"]': { opacity: 0, pointerEvents: "none" },
+      },
     },
   },
 });
 
 export const sidebarClose = style({
   display: "none",
-  background: "none",
-  border: "none",
-  fontSize: 24,
-  cursor: "pointer",
   "@media": {
-    "screen and (max-width: 768px)": {
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-    },
+    "screen and (max-width: 768px)": { display: "inline-flex", flex: "none" },
   },
+});
+
+export const sidebarSearch = style({
+  display: "flex",
+  alignItems: "center",
+  gap: vars.space.s2,
+  margin: `0 ${vars.space.s2}`,
+  padding: `0 ${vars.space.s3}`,
+  height: 36,
+  background: vars.color.canvas,
+  borderRadius: vars.radius,
+  boxShadow: `0 0 0 1px ${vars.color.line}`,
+  color: vars.color.ink2,
+  selectors: {
+    "&:focus-within": { boxShadow: `0 0 0 2px ${vars.color.accent}` },
+  },
+});
+
+export const sidebarSearchRow = style({
+  display: "flex",
+  alignItems: "center",
+  gap: vars.space.s1,
+});
+
+export const sidebarSearchInput = style({
+  flex: 1,
+  minWidth: 0,
+  height: "100%",
+  border: 0,
+  outline: "none",
+  background: "transparent",
+  color: vars.color.ink,
+  fontSize: 13,
+  selectors: { "&::placeholder": { color: vars.color.ink2 } },
+});
+
+export const sidebarBar = style({
+  display: "flex",
+  alignItems: "center",
+  gap: vars.space.s1,
+  minHeight: 48,
+  padding: `0 ${vars.space.s2} 0 ${vars.space.s3}`,
+});
+
+export const sidebarCount = style({
+  marginRight: "auto",
+  fontSize: 13,
+  color: vars.color.ink2,
+});
+
+export const sidebarContent = style({
+  flex: 1,
+  minHeight: 0,
+  overflowY: "auto",
+  paddingBottom: vars.space.s4,
 });

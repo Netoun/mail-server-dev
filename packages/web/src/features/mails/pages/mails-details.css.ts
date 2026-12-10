@@ -1,122 +1,60 @@
-import { style } from "@vanilla-extract/css";
+import { globalStyle, style } from "@vanilla-extract/css";
 import { vars } from "../../../lib/theme.css";
 
-export const mailDetailsContainer = style({
-  display: "grid",
-  gridTemplateColumns: "1fr",
-  gridTemplateRows: "auto auto 1fr auto",
-  width: "100%",
-  height: "100%",
-  borderRadius: 12,
+export const detailsPage = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: vars.space.s5,
+  padding: `${vars.space.s6} ${vars.space.s6} ${vars.space.s7}`,
+  "@media": {
+    "screen and (max-width: 768px)": { padding: `${vars.space.s5} ${vars.space.s4}` },
+  },
 });
 
-export const mailHeader = style({
-  display: "grid",
-  minHeight: "100px",
-  paddingBlock: "0.75rem",
-  alignContent: "center",
-  gridTemplateColumns: "1fr auto",
-  fontSize: "0.9rem",
-  fontWeight: 500,
-  borderBottom: `1px solid ${vars.color.border}`,
-  paddingInline: "1rem",
+export const detailsHead = style({
+  display: "flex",
+  alignItems: "flex-start",
+  gap: vars.space.s5,
+  "@media": {
+    "screen and (max-width: 1024px)": { flexDirection: "column", alignItems: "stretch" },
+  },
+});
 
+export const detailsSubject = style({
+  flex: 1,
+  margin: 0,
+  font: `500 32px/1.15 ${vars.font.sans}`,
+  letterSpacing: "-0.025em",
+  overflowWrap: "anywhere",
+  "@media": { "screen and (max-width: 768px)": { fontSize: 24 } },
+});
+
+export const detailsMeta = style({
+  display: "flex",
+  flexWrap: "wrap",
+  gap: `${vars.space.s4} ${vars.space.s7}`,
+  margin: 0,
   "@media": {
     "screen and (max-width: 768px)": {
-      height: "auto",
-      paddingBlock: "1rem",
+      display: "grid",
+      gridTemplateColumns: "1fr 1fr",
+      gap: `${vars.space.s4} ${vars.space.s5}`,
     },
   },
 });
 
-export const mailHeaderContent = style({
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "flex-start",
-  gap: 6,
-});
+globalStyle(`${detailsMeta} dd`, { margin: `${vars.space.s1} 0 0`, overflowWrap: "anywhere" });
 
-export const mailMeta = style({
-  display: "flex",
-  flexDirection: "row",
-  alignItems: "flex-start",
-  fontSize: "0.9rem",
-  color: vars.color.mutedForeground,
-  fontWeight: 400,
-});
-
-export const mailHeaderSubjectContainer = style({
-  display: "flex",
-  flexDirection: "row",
-  alignItems: "center",
-  justifyContent: "space-between",
-  height: "100px",
-  borderBottom: `1px solid ${vars.color.border}`,
-  paddingInline: "1rem",
-
+export const detailsSub = style({
+  marginLeft: vars.space.s2,
+  font: `400 12px ${vars.font.mono}`,
+  color: vars.color.ink2,
   "@media": {
-    "screen and (max-width: 768px)": {
-      flexDirection: "column",
-      alignItems: "flex-start",
-      justifyContent: "flex-start",
-      height: "auto",
-      paddingBlock: "1rem",
-    },
+    "screen and (max-width: 768px)": { display: "block", marginLeft: 0 },
   },
 });
 
-export const mailHeaderSubject = style({
-  fontSize: "1.2rem",
-  fontWeight: 500,
-});
-
-export const mailHeaderFrom = style({
-  fontSize: "0.9rem",
-});
-
-export const mailHeaderReplyTo = style({
-  fontSize: "0.9rem",
-});
-
-export const mailBodyContainer = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: 6,
-  padding: "1rem",
-  borderBottom: `1px solid ${vars.color.border}`,
-  overflowY: "auto",
-});
-
-export const mailFooter = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: 4,
-  fontSize: "0.9rem",
-  fontWeight: 500,
-  padding: "1rem",
-  paddingBottom: "3rem",
-});
-
-export const mailDeleteButton = style({
-  background: "none",
-  border: "none",
-  cursor: "pointer",
-  backgroundColor: vars.color.input,
-  color: vars.color.secondaryForeground,
-  padding: "0.5rem",
-  borderRadius: 6,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  transition: "background-color 0.2s ease",
-
-  ":hover": {
-    backgroundColor: vars.color.muted,
-  },
-});
-
-export const mailSignature = style({
-  fontSize: 15,
-  fontStyle: "italic",
-  alignSelf: "flex-start",
+export const detailsNote = style({
+  padding: vars.space.s6,
+  color: vars.color.ink2,
 });

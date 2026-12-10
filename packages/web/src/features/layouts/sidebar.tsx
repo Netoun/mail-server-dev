@@ -1,20 +1,21 @@
 import {
   sidebarStyles,
-  sidebarHeader,
-  sidebarHeaderTitle,
+  sidebarBar,
   sidebarContent,
-  sidebarHeaderUnreadCount,
+  sidebarCount,
   sidebarOverlay,
   sidebarClose,
   sidebarSearch,
   sidebarSearchInput,
+  sidebarSearchRow,
 } from "./sidebar.css";
+import { btnGhost, iconBtn } from "../../lib/ui.css";
+import { CloseIcon, SearchIcon } from "../../lib/icons";
 import { MailsList } from "../mails/components/mails-list";
 import { MailList } from "../../types/mail.type";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { filterMails } from "../../utils/filter-mails";
-import { markAllReadButton } from "./delete-all-button.css";
 import { DeleteAllButton } from "./delete-all-button";
 import { useLocation } from "preact-iso";
 import { onNewMail } from "../../lib/new-mail";
@@ -76,43 +77,60 @@ export function Sidebar() {
     }
   }, [unreadCount]);
 
-  // Overlay mobile
+  const total = data?.length ?? 0;
+
   return (
     <>
       <div class={sidebarOverlay} data-open={isOpen} onClick={closeSidebar} />
-      <aside class={sidebarStyles} data-open={isOpen} onClick={(e) => e.stopPropagation()}>
-        <div class={sidebarHeader}>
-          <h1 class={sidebarHeaderTitle}>
-            Inbox {unreadCount > 0 && <span class={sidebarHeaderUnreadCount}>{unreadCount}</span>}
-          </h1>
-          <button aria-label="Close menu" onClick={closeSidebar} class={sidebarClose}>
-            ×
+      <aside
+        class={sidebarStyles}
+        data-open={isOpen}
+        aria-label="Inbox"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div class={sidebarSearchRow}>
+          <label class={sidebarSearch} style={{ flex: 1 }}>
+            <SearchIcon />
+            <input
+              type="search"
+              class={sidebarSearchInput}
+              placeholder="Search subject, sender, recipient"
+              aria-label="Search mails"
+              value={search}
+              onInput={(e) => setSearch(e.currentTarget.value)}
+            />
+          </label>
+          <button
+            type="button"
+            aria-label="Close inbox"
+            onClick={closeSidebar}
+            class={`${btnGhost} ${iconBtn} ${sidebarClose}`}
+          >
+            <CloseIcon />
           </button>
         </div>
-        {unreadCount > 0 && (
-          <button type="button" class={markAllReadButton} onClick={() => markAllRead.mutate()}>
-            Mark all as read
-          </button>
+        {total > 0 && (
+          <div class={sidebarBar}>
+            <span class={sidebarCount}>
+              {total} {total === 1 ? "mail" : "mails"}
+              {unreadCount > 0 && `, ${unreadCount} unread`}
+            </span>
+            {unreadCount > 0 && (
+              <button type="button" class={btnGhost} onClick={() => markAllRead.mutate()}>
+                Mark all read
+              </button>
+            )}
+            <DeleteAllButton onConfirm={() => deleteAll.mutate()} />
+          </div>
         )}
-        {data && data.length > 0 && <DeleteAllButton onConfirm={() => deleteAll.mutate()} />}
-        <div class={sidebarSearch}>
-          <input
-            type="search"
-            class={sidebarSearchInput}
-            placeholder="Search..."
-            aria-label="Search mails"
-            value={search}
-            onInput={(e) => setSearch(e.currentTarget.value)}
-          />
-        </div>
-        <div class={sidebarContent}>
+        <nav class={sidebarContent} aria-label="Mails">
           <MailsList
             data={filtered}
             isLoading={isLoading}
             error={error}
             emptyMessage={search.trim() ? "No mail matches your search." : undefined}
           />
-        </div>
+        </nav>
       </aside>
     </>
   );

@@ -1,14 +1,19 @@
+import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
-import { relayButton, relayMenu } from "./relay-menu.css";
+import { SendIcon } from "../../../lib/icons";
+import { btnOutline } from "../../../lib/ui.css";
+import { relayButtons, relayCode, relayMenu, relayNote } from "./relay-menu.css";
 
 type RelayMenuProps = {
   mailId: string;
   /** False when the server has no `OUTGOING_HOST`: both actions are disabled. */
   enabled: boolean;
+  /** Other actions shown in the same row, after the relay buttons. */
+  children?: ComponentChildren;
 };
 
 /** "Relay" sends the mail to its original recipients after a confirmation, "Relay to..." to a typed address. */
-export const RelayMenu = ({ mailId, enabled }: RelayMenuProps) => {
+export const RelayMenu = ({ mailId, enabled, children }: RelayMenuProps) => {
   const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null);
 
   const relay = async (relayTo?: string) => {
@@ -37,28 +42,38 @@ export const RelayMenu = ({ mailId, enabled }: RelayMenuProps) => {
   const title = enabled ? undefined : "Relay is not configured: set OUTGOING_HOST";
   return (
     <div class={relayMenu}>
-      <button
-        type="button"
-        class={relayButton}
-        disabled={!enabled}
-        title={title}
-        onClick={relayToOriginal}
-      >
-        Relay
-      </button>
-      <button
-        type="button"
-        class={relayButton}
-        disabled={!enabled}
-        title={title}
-        onClick={relayToAddress}
-      >
-        Relay to...
-      </button>
-      {status && (
-        <span role="status" data-ok={status.ok}>
+      <div class={relayButtons}>
+        <button
+          type="button"
+          class={btnOutline}
+          disabled={!enabled}
+          title={title}
+          onClick={relayToOriginal}
+        >
+          <SendIcon />
+          Relay
+        </button>
+        <button
+          type="button"
+          class={btnOutline}
+          disabled={!enabled}
+          title={title}
+          onClick={relayToAddress}
+        >
+          Relay to...
+        </button>
+        {children}
+      </div>
+      {status ? (
+        <span class={relayNote} role="status" data-ok={status.ok}>
           {status.message}
         </span>
+      ) : (
+        !enabled && (
+          <span class={relayNote}>
+            Relay needs <code class={relayCode}>OUTGOING_HOST</code>
+          </span>
+        )
       )}
     </div>
   );

@@ -10,7 +10,7 @@ export function onNewMail(
   const path = `${basePath}/mail/${mail.id}`;
   if (settings.notifications && typeof Notification !== "undefined") {
     if (Notification.permission === "granted") {
-      const notification = new Notification("📧 New email", {
+      const notification = new Notification("New mail", {
         body: mail.subject || "You have received a new email",
         icon: `${basePath}/favicon.svg`,
       });

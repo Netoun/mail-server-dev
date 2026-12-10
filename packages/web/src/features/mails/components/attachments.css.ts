@@ -1,81 +1,46 @@
 import { style } from "@vanilla-extract/css";
 import { vars } from "../../../lib/theme.css";
 
-export const attachmentsContainer = style({
-  padding: "1rem",
-  borderBottom: `1px solid ${vars.color.border}`,
+export const attachmentsList = style({
   display: "flex",
-  flexDirection: "column",
-  gap: "1rem",
+  flexWrap: "wrap",
+  gap: vars.space.s2,
 });
 
-export const attachmentItem = style({
-  display: "flex",
+export const attachmentChip = style({
+  display: "inline-flex",
   alignItems: "center",
-  gap: "0.75rem",
-  padding: "0.75rem",
-  marginBottom: "0.5rem",
-  backgroundColor: vars.color.background,
-  borderRadius: "6px",
-  border: `1px solid ${vars.color.border}`,
-  transition: "all 0.2s ease",
-  ":hover": {
-    backgroundColor: vars.color.muted,
-    borderColor: vars.color.ring,
-  },
-  ":last-child": {
-    marginBottom: 0,
-  },
-});
-
-export const attachmentIcon = style({
-  fontSize: "1.25rem",
-  flexShrink: 0,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  width: "2rem",
-  height: "2rem",
-});
-
-export const attachmentInfo = style({
-  flex: 1,
-  minWidth: 0,
+  gap: vars.space.s2,
+  maxWidth: "100%",
+  height: 36,
+  padding: `0 ${vars.space.s1} 0 ${vars.space.s3}`,
+  borderRadius: vars.radius,
+  background: vars.color.surface,
+  color: vars.color.ink,
+  fontSize: 13,
+  textDecoration: "none",
+  transition: "background-color 0.15s ease",
+  selectors: { "&:hover": { background: vars.color.surface2 } },
 });
 
 export const attachmentName = style({
-  fontWeight: "500",
-  color: vars.color.foreground,
-  marginBottom: "0.25rem",
-  wordBreak: "break-word",
+  minWidth: 0,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
 });
 
 export const attachmentSize = style({
-  fontSize: "0.875rem",
-  color: vars.color.mutedForeground,
-  fontFamily: "monospace",
+  font: `400 12px ${vars.font.mono}`,
+  color: vars.color.ink2,
+  whiteSpace: "nowrap",
 });
 
-export const downloadButton = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  width: "2rem",
-  height: "2rem",
-  padding: "0.25rem",
-  backgroundColor: "transparent",
-  border: `1px solid ${vars.color.border}`,
-  borderRadius: "4px",
-  color: vars.color.foreground,
-  cursor: "pointer",
-  transition: "all 0.2s ease",
-  flexShrink: 0,
-  ":hover": {
-    backgroundColor: vars.color.primary,
-    borderColor: vars.color.primary,
-    color: vars.color.primaryForeground,
-  },
-  ":active": {
-    transform: "translateY(1px)",
-  },
+export const attachmentDownload = style({
+  display: "grid",
+  placeItems: "center",
+  width: 28,
+  height: 28,
+  flex: "none",
+  color: vars.color.ink2,
 });

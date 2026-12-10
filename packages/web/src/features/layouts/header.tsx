@@ -1,37 +1,79 @@
-import { headerStyles } from "./header.css";
+import { useQuery } from "@tanstack/react-query";
 import { useThemeStore } from "../../lib/theme-store";
-import { ThemeDropdown } from "./theme-dropdown";
-import { SettingsMenu } from "./settings-menu";
+import { useSettingsStore } from "../../lib/settings-store";
 import { useSidebarStore } from "../../lib/sidebar-store";
-import { sidebarBurger } from "./sidebar.css";
+import { basePath } from "../../lib/base-path";
+import { BellIcon, Mark, MenuIcon, OpenIcon } from "../../lib/icons";
+import { btnGhost, iconBtn, liveDot, pill } from "../../lib/ui.css";
+import type { ServerConfig } from "../home/pages/home-page";
+import { ThemeDropdown } from "./theme-dropdown";
+import {
+  burger,
+  headerRight,
+  headerStyles,
+  statusLabel,
+  statusPort,
+  toggleLabel,
+  version,
+  wordmark,
+  wordmarkSuffix,
+} from "./header.css";
 
 export function Header() {
   const { theme, setTheme, resolvedTheme } = useThemeStore();
+  const { notifications, openNewMail, setNotifications, setOpenNewMail } = useSettingsStore();
   const toggleSidebar = useSidebarStore((s) => s.toggleSidebar);
+  const { data: config } = useQuery<ServerConfig>({
+    queryKey: ["config"],
+    queryFn: () => fetch("api/config").then((res) => res.json()),
+  });
+
   return (
     <header class={headerStyles}>
-      <button aria-label="Open menu" onClick={toggleSidebar} class={sidebarBurger}>
-        {/* Simple burger icon */}
-        <svg
-          width="24"
-          height="24"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <line x1="3" y1="12" x2="21" y2="12" />
-          <line x1="3" y1="6" x2="21" y2="6" />
-          <line x1="3" y1="18" x2="21" y2="18" />
-        </svg>
+      <button
+        type="button"
+        aria-label="Open inbox"
+        onClick={toggleSidebar}
+        class={`${btnGhost} ${iconBtn} ${burger}`}
+      >
+        <MenuIcon />
       </button>
-      <div style={{ fontWeight: 500, fontSize: "1.1rem" }}>mail-server-dev</div>
-      <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-        <SettingsMenu />
+      <a class={wordmark} href={`${basePath}/`}>
+        <Mark />
+        <span>
+          mail-server<span class={wordmarkSuffix}>-dev</span>
+        </span>
+      </a>
+      {config && (
+        <span class={pill} title={`SMTP server listening on port ${config.smtpPort}`}>
+          <i class={liveDot} />
+          <span class={statusLabel}>Listening on</span>
+          <span class={statusPort}>:{config.smtpPort}</span>
+        </span>
+      )}
+      <div class={headerRight}>
+        <button
+          type="button"
+          class={btnGhost}
+          aria-pressed={notifications}
+          title="Show a browser notification for each new mail"
+          onClick={() => void setNotifications(!notifications)}
+        >
+          <BellIcon />
+          <span class={toggleLabel}>Notify</span>
+        </button>
+        <button
+          type="button"
+          class={btnGhost}
+          aria-pressed={openNewMail}
+          title="Open each new mail as it arrives"
+          onClick={() => setOpenNewMail(!openNewMail)}
+        >
+          <OpenIcon />
+          <span class={toggleLabel}>Auto-open</span>
+        </button>
         <ThemeDropdown theme={theme} setTheme={setTheme} resolvedTheme={resolvedTheme} />
-        {/* Space for other icons on the right */}
+        {config && <span class={version}>v{config.version}</span>}
       </div>
     </header>
   );

@@ -9,16 +9,16 @@ import {
 
 export function NotFound() {
   return (
-    <main class={notfoundRoot}>
+    <div class={notfoundRoot}>
       <section class={notfoundContent} aria-labelledby="notfound-title">
         <h1 id="notfound-title" class={notfoundTitle}>
-          404
+          Page not found
         </h1>
-        <p class={notfoundMessage}>Sorry, this page could not be found.</p>
+        <p class={notfoundMessage}>Nothing lives at this address.</p>
         <a href={`${basePath}/`} class={notfoundHomeBtn}>
-          Return to homepage
+          Back to the inbox
         </a>
       </section>
-    </main>
+    </div>
   );
 }

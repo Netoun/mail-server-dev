@@ -4,20 +4,25 @@ import { vars } from "../../../lib/theme.css";
 export const headersTable = style({
   width: "100%",
   borderCollapse: "collapse",
-  fontSize: 14,
+  font: `400 12px/1.6 ${vars.font.mono}`,
 });
 
-export const headerKey = style({
-  padding: "0.35rem 0.75rem 0.35rem 0",
-  borderBottom: `1px solid ${vars.color.border}`,
-  fontWeight: 600,
-  textAlign: "left",
+const cell = {
+  padding: `${vars.space.s2} 0`,
+  borderBottom: `1px solid ${vars.color.line}`,
   verticalAlign: "top",
+} as const;
+
+export const headerKey = style({
+  ...cell,
+  paddingRight: vars.space.s5,
+  fontWeight: 500,
+  color: vars.color.ink2,
+  textAlign: "left",
   whiteSpace: "nowrap",
 });
 
 export const headerValue = style({
-  padding: "0.35rem 0",
-  borderBottom: `1px solid ${vars.color.border}`,
+  ...cell,
   overflowWrap: "anywhere",
 });

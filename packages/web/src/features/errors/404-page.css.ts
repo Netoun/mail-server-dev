@@ -1,49 +1,22 @@
 import { style } from "@vanilla-extract/css";
+import { vars } from "../../lib/theme.css";
+import { btnPrimary } from "../../lib/ui.css";
 
-export const notfoundRoot = style({
-  display: "flex",
-
-  background: "var(--background)",
-});
+export const notfoundRoot = style({ display: "flex", padding: vars.space.s6 });
 
 export const notfoundContent = style({
   display: "flex",
   flexDirection: "column",
-  gap: "1.5rem",
-  padding: "2rem 2.5rem",
-  borderRadius: "1.2rem",
+  alignItems: "flex-start",
+  gap: vars.space.s4,
 });
 
 export const notfoundTitle = style({
-  fontSize: "5rem",
-  fontWeight: 700,
-  color: "var(--muted-foreground)",
-  letterSpacing: "-0.04em",
   margin: 0,
-  lineHeight: 1,
+  font: `500 32px/1.15 ${vars.font.sans}`,
+  letterSpacing: "-0.025em",
 });
 
-export const notfoundMessage = style({
-  fontSize: "1.2rem",
-  color: "var(--muted-foreground)",
-  margin: 0,
-  textAlign: "center",
-});
+export const notfoundMessage = style({ margin: 0, color: vars.color.ink2 });
 
-export const notfoundHomeBtn = style({
-  marginTop: "0.5rem",
-  padding: "0.7em 1.6em",
-  fontSize: "1rem",
-  borderRadius: "0.6em",
-  background: "var(--primary)",
-  color: "var(--primary-foreground)",
-  border: "none",
-  textDecoration: "none",
-  fontWeight: 500,
-  cursor: "pointer",
-  transition: "background 0.18s",
-  ":hover": {
-    background: "var(--accent)",
-    color: "var(--accent-foreground)",
-  },
-});
+export const notfoundHomeBtn = btnPrimary;

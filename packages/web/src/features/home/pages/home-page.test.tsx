@@ -5,14 +5,30 @@ import { afterEach, expect, test, vi } from "vite-plus/test";
 
 import { Home } from "./home-page";
 
-vi.mock("./home-page.css", () => ({ homePageStyles: "" }));
+// Class names are irrelevant here, and vanilla-extract output is not built in the test run.
+vi.mock("./home-page.css", () => ({
+  homePage: "",
+  homeStage: "",
+  homeIntro: "",
+  homeTitle: "",
+  homeLead: "",
+  homeFacts: "",
+  homeSnippets: "",
+  homeSnippet: "",
+  homeSnippetHead: "",
+  homeCopy: "",
+  homeCode: "",
+  homeKey: "",
+  homeValue: "",
+  homeComment: "",
+}));
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
 
-test("shows the real SMTP port, the version and the client settings", async () => {
+test("shows the real host and SMTP port, the version and the client settings", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => ({
@@ -29,8 +45,12 @@ test("shows the real SMTP port, the version and the client settings", async () =
       <Home />
     </QueryClientProvider>,
   );
-  expect(await screen.findByText("Now receiving all emails on port 2525")).toBeTruthy();
-  expect(screen.getByText("Version 1.2.3")).toBeTruthy();
+  expect(await screen.findByText("1.2.3")).toBeTruthy();
+  expect(screen.getByRole("heading").textContent).toBe(
+    "Send mail to localhost:2525 and read it here",
+  );
   expect(screen.getByText("localhost")).toBeTruthy();
-  expect(screen.getByText("2525")).toBeTruthy();
+  expect(screen.getByText("SMTP port").nextElementSibling?.textContent).toBe("2525");
+  // The .env snippet uses the same port.
+  expect(document.body.textContent).toContain("SMTP_PORT=2525");
 });

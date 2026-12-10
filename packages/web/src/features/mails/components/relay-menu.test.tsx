@@ -4,7 +4,12 @@ import { afterEach, expect, test, vi } from "vite-plus/test";
 
 import { RelayMenu } from "./relay-menu";
 
-vi.mock("./relay-menu.css", () => ({ relayMenu: "", relayButton: "" }));
+vi.mock("./relay-menu.css", () => ({
+  relayMenu: "",
+  relayButtons: "",
+  relayNote: "",
+  relayCode: "",
+}));
 
 afterEach(() => {
   cleanup();
