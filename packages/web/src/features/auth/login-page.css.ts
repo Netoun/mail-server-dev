@@ -24,7 +24,7 @@ export const loginShowcase = style({
   display: "flex",
   flexDirection: "column",
   justifyContent: "center",
-  gap: vars.space.s6,
+  alignItems: "center",
   margin: vars.space.s3,
   padding: `${vars.space.s7} 64px`,
   overflow: "hidden",
@@ -34,29 +34,12 @@ export const loginShowcase = style({
   },
 });
 
-export const showcaseKicker = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: vars.space.s2,
-  font: `400 12px/1 ${vars.font.mono}`,
-  color: "rgb(255 255 255 / 0.6)",
-});
-
-export const showcaseTitle = style({
-  margin: 0,
-  maxWidth: 440,
-  font: `500 36px/1.12 ${vars.font.sans}`,
-  letterSpacing: "-0.035em",
-  textWrap: "balance",
-});
-
-export const showcaseAccent = style({ color: vars.color.accentLight });
-
 export const showcaseList = style({
   display: "flex",
   flexDirection: "column",
   gap: vars.space.s2,
-  maxWidth: 460,
+  width: "100%",
+  maxWidth: 420,
   margin: 0,
   padding: 0,
   listStyle: "none",
@@ -64,7 +47,7 @@ export const showcaseList = style({
 
 export const showcaseMail = style({
   display: "grid",
-  gridTemplateColumns: "auto minmax(0, 1fr) auto",
+  gridTemplateColumns: "minmax(0, 1fr) auto",
   alignItems: "center",
   columnGap: vars.space.s3,
   rowGap: 2,
@@ -72,31 +55,12 @@ export const showcaseMail = style({
   borderRadius: 10,
   background: "rgb(255 255 255 / 0.05)",
   boxShadow: "inset 0 0 0 1px rgb(255 255 255 / 0.08)",
-  selectors: {
-    "&:first-child": {
-      background: "rgb(255 255 255 / 0.09)",
-      boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${vars.color.accentLight} 45%, transparent)`,
-    },
-  },
-  "@media": {
-    "(prefers-reduced-motion: no-preference)": {
-      animation: `${rise} 0.5s cubic-bezier(0.22, 1, 0.36, 1) both`,
-    },
-  },
 });
 
-export const showcaseAvatar = style({
-  gridRow: "span 2",
-  display: "grid",
-  placeItems: "center",
-  width: 32,
-  height: 32,
-  borderRadius: 8,
-  background: "rgb(255 255 255 / 0.1)",
-  font: `500 13px/1 ${vars.font.sans}`,
+export const showcaseFrom = style({
+  font: `400 12px/1.3 ${vars.font.mono}`,
+  color: "rgb(255 255 255 / 0.55)",
 });
-
-export const showcaseFrom = style({ font: `500 13px/1.3 ${vars.font.sans}` });
 
 export const showcaseTime = style({
   font: `400 11px/1 ${vars.font.mono}`,
@@ -104,12 +68,11 @@ export const showcaseTime = style({
 });
 
 export const showcaseSubject = style({
-  gridColumn: "2 / 4",
+  gridColumn: "1 / 3",
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
-  font: `400 13px/1.3 ${vars.font.sans}`,
-  color: "rgb(255 255 255 / 0.65)",
+  font: `500 14px/1.3 ${vars.font.sans}`,
 });
 
 export const loginCard = style({

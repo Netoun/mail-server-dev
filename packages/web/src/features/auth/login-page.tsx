@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { TargetedSubmitEvent } from "preact";
 import { queryClient } from "../../lib/api";
 import { Mark } from "../../lib/icons";
-import { btnPrimary, liveDot, stage } from "../../lib/ui.css";
+import { btnPrimary, stage } from "../../lib/ui.css";
 import {
   loginBrand,
   loginCard,
@@ -18,21 +18,17 @@ import {
   loginSuffix,
   loginTitle,
   loginShowcase,
-  showcaseAccent,
-  showcaseAvatar,
   showcaseFrom,
-  showcaseKicker,
   showcaseList,
   showcaseMail,
   showcaseSubject,
   showcaseTime,
-  showcaseTitle,
 } from "./login-page.css";
 
 const SAMPLE_MAILS = [
-  { from: "Acme", subject: "Welcome to Acme, Dana", time: "now" },
-  { from: "Acme Billing", subject: "Your invoice #1042 is ready", time: "2 min" },
-  { from: "Acme", subject: "Your sign-in link", time: "5 min" },
+  { from: "hello@example.com", subject: "Welcome to Acme, Dana", time: "14:02" },
+  { from: "billing@example.com", subject: "Your invoice #1042 is ready", time: "13:58" },
+  { from: "hello@example.com", subject: "Your sign-in link", time: "13:51" },
 ];
 
 /** A short horizontal shake on a wrong password, unless the user asked for less motion. */
@@ -123,21 +119,9 @@ export function LoginPage() {
         </section>
       </main>
       <aside class={`${stage} ${loginShowcase}`} aria-hidden="true">
-        <span class={showcaseKicker}>
-          <i class={liveDot} />
-          SMTP · catching every mail
-        </span>
-        <p class={showcaseTitle}>
-          What your app sends, <span class={showcaseAccent}>caught before it leaves.</span>
-        </p>
         <ul class={showcaseList}>
-          {SAMPLE_MAILS.map((mail, index) => (
-            <li
-              key={mail.subject}
-              class={showcaseMail}
-              style={{ animationDelay: `${150 + index * 90}ms` }}
-            >
-              <span class={showcaseAvatar}>{mail.from[0]}</span>
+          {SAMPLE_MAILS.map((mail) => (
+            <li key={mail.subject} class={showcaseMail}>
               <span class={showcaseFrom}>{mail.from}</span>
               <span class={showcaseTime}>{mail.time}</span>
               <span class={showcaseSubject}>{mail.subject}</span>
