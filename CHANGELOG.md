@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-10
+
 ### Added
 
 - The inbox list shows how many attachments a mail has, and says "No mail yet." when it is empty.
@@ -140,7 +142,8 @@ All notable changes to this project are documented here. The format follows
 - Attachments stored on disk and served by the API.
 - Multi-arch Docker image (`linux/amd64`, `linux/arm64`).
 
-[Unreleased]: https://github.com/Netoun/mail-server-dev/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/Netoun/mail-server-dev/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Netoun/mail-server-dev/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/Netoun/mail-server-dev/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Netoun/mail-server-dev/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Netoun/mail-server-dev/compare/v0.1.0...v0.2.0
