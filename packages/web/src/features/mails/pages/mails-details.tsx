@@ -1,6 +1,6 @@
 import { basePath } from "../../../lib/base-path";
 import { formatRecipients } from "../../../utils/recipients";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Mail, MailHeader, MailList } from "../../../types/mail.type";
 import {
   detailsPage,
@@ -14,7 +14,7 @@ import { btnDanger, fieldLabel, mono } from "../../../lib/ui.css";
 import { TrashIcon } from "../../../lib/icons";
 import { formatReceived } from "../../../utils/date";
 import { useLocation } from "preact-iso";
-import { useEffect } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { Attachments, formatFileSize } from "../components/attachments";
 import { MailBody, MailSource } from "../components/mail-body";
 import { RelayMenu } from "../components/relay-menu";
@@ -37,14 +37,25 @@ const fetchJson = async <T,>(url: string): Promise<T> => {
 
 const retry = (count: number, error: Error) => !(error instanceof NotFoundError) && count < 3;
 
+type Headers = { id: number; list: MailHeader[] };
+
 export const MailDetails = ({ id }: MailDetailsProps) => {
   const queryClient = useQueryClient();
   const location = useLocation();
+  // Opening another mail keeps the current one on screen until the next one has loaded, instead
+  // of swapping the page for "Loading…" and rebuilding the preview frame. The source and headers
+  // are only shown once they belong to the mail on screen.
   const { data, isLoading, error } = useQuery<Mail>({
     queryKey: ["mail", id],
     queryFn: () => fetchJson(`api/mails/${id}`),
     retry,
+    placeholderData: keepPreviousData,
   });
+
+  const page = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    page.current?.closest("main")?.scrollTo(0, 0);
+  }, [data?.id]);
 
   // Opening a mail marks it read on the server: mirror that in the list and the tab title.
   useEffect(() => {
@@ -68,21 +79,27 @@ export const MailDetails = ({ id }: MailDetailsProps) => {
       return { id: Number(id), text: new TextDecoder().decode(bytes), size: bytes.byteLength };
     },
     retry,
+    placeholderData: keepPreviousData,
   });
 
-  const headers = useQuery<MailHeader[]>({
+  const { data: headers } = useQuery<Headers>({
     queryKey: ["mail", id, "headers"],
-    queryFn: () => fetchJson(`api/mails/${id}/headers`),
+    queryFn: async () => ({
+      id: Number(id),
+      list: await fetchJson<MailHeader[]>(`api/mails/${id}/headers`),
+    }),
     retry,
+    placeholderData: keepPreviousData,
   });
 
+  // Actions use the mail on screen, which is the previous one while the next one loads.
   const deleteMail = useMutation({
-    mutationFn: () =>
-      apiFetch(`api/mails/${id}`, {
+    mutationFn: (mailId: number) =>
+      apiFetch(`api/mails/${mailId}`, {
         method: "DELETE",
       }),
-    onSuccess: () => {
-      window.dispatchEvent(new CustomEvent(`mail:delete:${id}`));
+    onSuccess: (_, mailId) => {
+      window.dispatchEvent(new CustomEvent(`mail:delete:${mailId}`));
       queryClient.invalidateQueries({ queryKey: ["mails"] });
       location.route(`${basePath}/`);
     },
@@ -99,13 +116,15 @@ export const MailDetails = ({ id }: MailDetailsProps) => {
     );
 
   const received = formatReceived(new Date(data.date));
+  const mailSource = source?.id === data.id ? source : undefined;
+  const mailHeaders = headers?.id === data.id ? headers.list : undefined;
 
   return (
-    <article class={detailsPage}>
+    <article ref={page} class={detailsPage}>
       <div class={detailsHead}>
         <h1 class={detailsSubject}>{data.subject || "(no subject)"}</h1>
-        <RelayMenu mailId={id} enabled={config.data?.options.relay ?? false}>
-          <button type="button" class={btnDanger} onClick={() => deleteMail.mutate()}>
+        <RelayMenu mailId={String(data.id)} enabled={config.data?.options.relay ?? false}>
+          <button type="button" class={btnDanger} onClick={() => deleteMail.mutate(data.id)}>
             <TrashIcon />
             Delete
           </button>
@@ -142,14 +161,20 @@ export const MailDetails = ({ id }: MailDetailsProps) => {
             <span class={detailsSub}>{received.ago}</span>
           </dd>
         </div>
-        {source && (
+        {mailSource && (
           <div>
             <dt class={fieldLabel}>Size</dt>
-            <dd class={mono}>{formatFileSize(source.size)}</dd>
+            <dd class={mono}>{formatFileSize(mailSource.size)}</dd>
           </div>
         )}
       </dl>
-      <MailBody html={data.html} text={data.text} source={source} headers={headers.data} />
+      <MailBody
+        mailId={data.id}
+        html={data.html}
+        text={data.text}
+        source={mailSource}
+        headers={mailHeaders}
+      />
       <Attachments attachments={data.attachments} />
     </article>
   );

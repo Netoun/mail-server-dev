@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The view (HTML, Text, Source, Headers) and the preview width carry over from one mail to the next.
+
+### Fixed
+
+- Clicking a mail in the list no longer reloads the whole page, which flashed white: the sidebar
+  stopped the click before the router could handle it.
+- Opening another mail keeps the current one on screen until the next one has loaded, instead of
+  flashing "Loading…" and rebuilding the preview.
+- The mail list no longer shows "No mail yet." for a frame before its mails on load.
+
 ## [0.5.0] - 2026-12-10
 
 ### Added

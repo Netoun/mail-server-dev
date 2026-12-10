@@ -88,12 +88,7 @@ export function Sidebar() {
   return (
     <>
       <div class={sidebarOverlay} data-open={isOpen} onClick={closeSidebar} />
-      <aside
-        class={sidebarStyles}
-        data-open={isOpen}
-        aria-label="Inbox"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <aside class={sidebarStyles} data-open={isOpen} aria-label="Inbox">
         <div class={sidebarSearchRow}>
           <label class={sidebarSearch} style={{ flex: 1 }}>
             <SearchIcon />
