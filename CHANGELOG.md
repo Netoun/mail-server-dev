@@ -6,8 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The home page has a setup window, `.env` first, then Compose, a test mail sent with curl, and
+  reading mail from tests through the REST API. Above each snippet sit the options it depends on
+  (SMTP login, TLS, inbox login, open to the network, keeping mail, relay, auto-relay): they start
+  as this server runs, rewrite every snippet, and the lines they add light up for a moment.
+  Compose warns when the inbox is open to the network without a login. The page also shows how
+  many mails came in, with a link to the latest. `GET /api/config` now reports `smtpTls`,
+  `smtpAuth` and `autoRelay`.
+
 ### Changed
 
+- The home page drops its gradient hero card, and no longer claims that nothing leaves your
+  machine (the server is often shared across a team's machines).
 - Every row of the mail list sits on a light tint, read or not.
 - The mail preview sits on a flat dark field instead of a violet gradient, the subject is smaller,
   and the Source and Headers tabs lose their size and count (the size stays in the mail details).

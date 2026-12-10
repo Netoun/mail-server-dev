@@ -1317,6 +1317,10 @@ mod tests {
         assert!(json["smtpPort"].is_string());
         assert!(json["apiPort"].is_string());
         assert!(json["options"]["staticDir"].is_string());
+        assert_eq!(json["options"]["relay"], false);
+        assert_eq!(json["options"]["autoRelay"], false);
+        assert!(json["options"]["smtpTls"].is_boolean());
+        assert!(json["options"]["smtpAuth"].is_boolean());
     }
 
     /// Serves one canned response on a free port and returns the port.

@@ -128,7 +128,7 @@ export const mono = style({
   fontSize: 12,
 });
 
-/** The dark field the received mail and the setup snippets sit on: one 110° gradient. */
+/** The login page's dark showcase: one 110° gradient. */
 export const stage = style({
   borderRadius: 12,
   color: "#ffffff",

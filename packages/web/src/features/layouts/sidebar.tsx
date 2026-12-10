@@ -12,7 +12,6 @@ import {
 import { btnGhost, iconBtn } from "../../lib/ui.css";
 import { CloseIcon, SearchIcon } from "../../lib/icons";
 import { MailsList } from "../mails/components/mails-list";
-import { MailList } from "../../types/mail.type";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { filterMails } from "../../utils/filter-mails";
@@ -22,17 +21,14 @@ import { onNewMail } from "../../lib/new-mail";
 import { useSettingsStore } from "../../lib/settings-store";
 import { useSidebarStore } from "../../lib/sidebar-store";
 import { useLiveStore } from "../../lib/live-store";
-import { apiFetch, authQueryKey } from "../../lib/api";
+import { apiFetch, authQueryKey, mailsQuery } from "../../lib/api";
 
 export function Sidebar() {
   const queryClient = useQueryClient();
   const location = useLocation();
   const locationRef = useRef(location);
   locationRef.current = location;
-  const { data, isLoading, error } = useQuery<MailList>({
-    queryKey: ["mails"],
-    queryFn: () => apiFetch("api/mails?summary=true").then((res) => res.json()),
-  });
+  const { data, isLoading, error } = useQuery(mailsQuery);
 
   const deleteAll = useMutation({
     mutationFn: () => apiFetch("api/mails", { method: "DELETE" }),
