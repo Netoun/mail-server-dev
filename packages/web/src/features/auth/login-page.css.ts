@@ -1,14 +1,86 @@
-import { style } from "@vanilla-extract/css";
+import { keyframes, style } from "@vanilla-extract/css";
 import { vars } from "../../lib/theme.css";
+
+const rise = keyframes({
+  from: { opacity: 0, transform: "translateY(8px)" },
+  to: { opacity: 1, transform: "none" },
+});
 
 export const loginRoot = style({
   display: "grid",
-  placeItems: "center",
+  gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.1fr)",
   minHeight: "100dvh",
+  "@media": { "screen and (max-width: 900px)": { gridTemplateColumns: "minmax(0, 1fr)" } },
+});
+
+export const loginMain = style({
+  display: "grid",
+  placeItems: "center",
   padding: vars.space.s4,
 });
 
+/** The dark showcase beside the form: mail arriving, in the home page's stage. */
+export const loginShowcase = style({
+  display: "flex",
+  flexDirection: "column",
+  justifyContent: "center",
+  alignItems: "center",
+  margin: vars.space.s3,
+  padding: `${vars.space.s7} 64px`,
+  overflow: "hidden",
+  "@media": {
+    "screen and (max-width: 1200px)": { padding: vars.space.s7 },
+    "screen and (max-width: 900px)": { display: "none" },
+  },
+});
+
+export const showcaseList = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: vars.space.s2,
+  width: "100%",
+  maxWidth: 420,
+  margin: 0,
+  padding: 0,
+  listStyle: "none",
+});
+
+export const showcaseMail = style({
+  display: "grid",
+  gridTemplateColumns: "minmax(0, 1fr) auto",
+  alignItems: "center",
+  columnGap: vars.space.s3,
+  rowGap: 2,
+  padding: `${vars.space.s3} ${vars.space.s4}`,
+  borderRadius: 10,
+  background: "rgb(255 255 255 / 0.05)",
+  boxShadow: "inset 0 0 0 1px rgb(255 255 255 / 0.08)",
+});
+
+export const showcaseFrom = style({
+  font: `400 12px/1.3 ${vars.font.mono}`,
+  color: "rgb(255 255 255 / 0.55)",
+});
+
+export const showcaseTime = style({
+  font: `400 11px/1 ${vars.font.mono}`,
+  color: "rgb(255 255 255 / 0.5)",
+});
+
+export const showcaseSubject = style({
+  gridColumn: "1 / 3",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+  font: `500 14px/1.3 ${vars.font.sans}`,
+});
+
 export const loginCard = style({
+  "@media": {
+    "(prefers-reduced-motion: no-preference)": {
+      animation: `${rise} 0.35s cubic-bezier(0.22, 1, 0.36, 1) both`,
+    },
+  },
   display: "flex",
   flexDirection: "column",
   gap: vars.space.s3,
