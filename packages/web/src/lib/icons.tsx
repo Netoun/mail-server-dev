@@ -92,6 +92,9 @@ export const CopyIcon = make(
 );
 export const MenuIcon = make(<path d="M4 7h16M4 12h16M4 17h16" />);
 export const CloseIcon = make(<path d="M6 6l12 12M18 6 6 18" />);
+export const SignOutIcon = make(
+  <path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M9 16.5 4.5 12 9 7.5M4.5 12H15" />,
+);
 export const CheckIcon = make(<path d="m5 12.5 4.5 4.5L19 7.5" />);
 
 /** The mark: an envelope flap between two code chevrons, `<v>`. Same drawing as the favicon. */

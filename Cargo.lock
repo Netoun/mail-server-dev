@@ -1204,6 +1204,7 @@ dependencies = [
  "mail-parser",
  "mailin",
  "rcgen",
+ "ring",
  "rusqlite",
  "rustls",
  "serde",

@@ -10,6 +10,7 @@ mod models;
 mod relay;
 mod rest_server;
 mod smtp_server;
+mod web_auth;
 
 use db::init_db;
 use rest_server::RestServer;
@@ -977,7 +978,11 @@ mod tests {
     async fn test_web_routes_require_basic_auth_when_configured() {
         let (_temp_dir, db_path) = setup_test_db();
         let (sender, _) = broadcast::channel(4);
-        let server = Arc::new(RestServer::new(db_path, sender).with_web_auth("alice", "secret"));
+        let server = Arc::new(RestServer::new(db_path, sender).with_web_auth(
+            "alice",
+            "secret",
+            web_auth::AuthMode::Basic,
+        ));
         // base64 of "alice:wrong" and "bob:secret"
         for header in [
             None,
@@ -1001,7 +1006,11 @@ mod tests {
     async fn test_web_routes_accept_the_right_credentials() {
         let (_temp_dir, db_path) = setup_test_db();
         let (sender, _) = broadcast::channel(4);
-        let server = Arc::new(RestServer::new(db_path, sender).with_web_auth("alice", "secret"));
+        let server = Arc::new(RestServer::new(db_path, sender).with_web_auth(
+            "alice",
+            "secret",
+            web_auth::AuthMode::Basic,
+        ));
         // base64 of "alice:secret"
         let ok = Some("Basic YWxpY2U6c2VjcmV0");
         for uri in ["/api/mails", "/api/config", "/api/events"] {
@@ -1019,9 +1028,190 @@ mod tests {
     async fn test_healthz_stays_open_with_web_auth() {
         let (_temp_dir, db_path) = setup_test_db();
         let (sender, _) = broadcast::channel(4);
-        let server = Arc::new(RestServer::new(db_path, sender).with_web_auth("alice", "secret"));
+        let server = Arc::new(RestServer::new(db_path, sender).with_web_auth(
+            "alice",
+            "secret",
+            web_auth::AuthMode::Basic,
+        ));
         let (status, _) = status_with_auth(&server, "/healthz", None).await;
         assert_eq!(status, axum::http::StatusCode::OK);
+    }
+
+    /// Sends `method uri` with `headers` and `body`, returns the response.
+    async fn send(
+        server: &Arc<RestServer>,
+        method: &str,
+        uri: &str,
+        headers: &[(&str, &str)],
+        body: &str,
+    ) -> axum::response::Response {
+        let mut request = axum::http::Request::builder().method(method).uri(uri);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        Arc::clone(server)
+            .router()
+            .oneshot(
+                request
+                    .body(axum::body::Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    }
+
+    fn session_server(db_path: String, base: &str) -> Arc<RestServer> {
+        let (sender, _) = broadcast::channel(4);
+        Arc::new(
+            RestServer::new(db_path, sender)
+                .with_base_pathname(base)
+                .with_web_auth("alice", "secret", web_auth::AuthMode::Session),
+        )
+    }
+
+    /// Logs in and returns the `Set-Cookie` header.
+    async fn login(server: &Arc<RestServer>, prefix: &str, body: &str) -> (u16, Option<String>) {
+        let response = send(
+            server,
+            "POST",
+            &format!("{prefix}/api/login"),
+            &[("content-type", "application/json")],
+            body,
+        )
+        .await;
+        let cookie = response
+            .headers()
+            .get("set-cookie")
+            .map(|v| v.to_str().unwrap().to_string());
+        (response.status().as_u16(), cookie)
+    }
+
+    #[tokio::test]
+    async fn test_session_mode_keeps_the_ui_open_and_guards_mail_data() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let server = session_server(db_path, "");
+        for uri in ["/", "/mail/3", "/api/auth", "/healthz"] {
+            let (status, _) = status_with_auth(&server, uri, None).await;
+            assert_eq!(status, axum::http::StatusCode::OK, "{uri}");
+        }
+        for uri in ["/api/unknown", "/assets/missing.js"] {
+            let (status, _) = status_with_auth(&server, uri, None).await;
+            assert_eq!(status, axum::http::StatusCode::NOT_FOUND, "{uri}");
+        }
+        for uri in [
+            "/api/mails",
+            "/api/config",
+            "/api/events",
+            "/api/attachments/missing.png",
+            "/email",
+            "/reloadMailsFromDirectory",
+        ] {
+            // Scripts get the Basic challenge; the browser's own requests don't, so no dialog.
+            let (status, challenge) = status_with_auth(&server, uri, None).await;
+            assert_eq!(status, axum::http::StatusCode::UNAUTHORIZED, "{uri}");
+            assert!(challenge.is_some_and(|c| c.starts_with("Basic")), "{uri}");
+            let response = send(&server, "GET", uri, &[("sec-fetch-mode", "cors")], "").await;
+            assert_eq!(response.status(), axum::http::StatusCode::UNAUTHORIZED);
+            assert!(
+                !response.headers().contains_key("www-authenticate"),
+                "{uri}"
+            );
+        }
+        // Basic still works for the API
+        let (status, _) =
+            status_with_auth(&server, "/api/mails", Some("Basic YWxpY2U6c2VjcmV0")).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn test_session_login_sets_a_cookie_that_grants_access() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let server = session_server(db_path, "");
+        for wrong in [
+            r#"{"user":"alice","pass":"wrong"}"#,
+            r#"{"user":"bob","pass":"secret"}"#,
+        ] {
+            let (status, cookie) = login(&server, "", wrong).await;
+            assert_eq!(status, 401, "{wrong}");
+            assert_eq!(cookie, None);
+        }
+        let (status, cookie) = login(&server, "", r#"{"user":"alice","pass":"secret"}"#).await;
+        assert_eq!(status, 204);
+        let cookie = cookie.unwrap();
+        assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"));
+        assert!(cookie.contains("Path=/;") && !cookie.contains("Secure"));
+        let pair = cookie.split(';').next().unwrap();
+        for uri in ["/api/mails", "/api/events", "/api/config"] {
+            let response = send(&server, "GET", uri, &[("cookie", pair)], "").await;
+            assert_eq!(response.status(), axum::http::StatusCode::OK, "{uri}");
+        }
+        let auth = send(&server, "GET", "/api/auth", &[("cookie", pair)], "").await;
+        let body = axum::body::to_bytes(auth.into_body(), 1024).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+            serde_json::json!({ "mode": "session", "authenticated": true })
+        );
+        let tampered = format!("{pair}x");
+        let response = send(&server, "GET", "/api/mails", &[("cookie", &tampered)], "").await;
+        assert_eq!(response.status(), axum::http::StatusCode::UNAUTHORIZED);
+
+        let response = send(&server, "POST", "/api/logout", &[], "").await;
+        assert_eq!(response.status(), axum::http::StatusCode::NO_CONTENT);
+        let cleared = response
+            .headers()
+            .get("set-cookie")
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(cleared.starts_with("msd_session=;") && cleared.contains("Max-Age=0"));
+    }
+
+    #[tokio::test]
+    async fn test_session_cookie_is_scoped_to_the_base_pathname() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let server = session_server(db_path, "/mail");
+        let (status, cookie) = login(&server, "/mail", r#"{"user":"alice","pass":"secret"}"#).await;
+        assert_eq!(status, 204);
+        assert!(cookie.unwrap().contains("Path=/mail/;"));
+    }
+
+    #[tokio::test]
+    async fn test_basic_mode_ignores_session_cookies_and_has_no_login() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(RestServer::new(db_path, sender).with_web_auth(
+            "alice",
+            "secret",
+            web_auth::AuthMode::Basic,
+        ));
+        let (status, _) = login(&server, "", r#"{"user":"alice","pass":"secret"}"#).await;
+        assert_eq!(status, 401, "the login route sits behind Basic");
+        let response = send(
+            &server,
+            "GET",
+            "/api/mails",
+            &[("sec-fetch-mode", "cors")],
+            "",
+        )
+        .await;
+        assert!(response.headers().contains_key("www-authenticate"));
+    }
+
+    #[tokio::test]
+    async fn test_auth_status_without_credentials_configured() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(RestServer::new(db_path, sender));
+        let response = send(&server, "GET", "/api/auth", &[], "").await;
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+            serde_json::json!({ "mode": null, "authenticated": true })
+        );
+        let (status, _) = login(&server, "", r#"{"user":"a","pass":"b"}"#).await;
+        assert_ne!(status, 204, "no login without credentials configured");
     }
 
     #[tokio::test]
