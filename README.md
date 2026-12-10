@@ -1,4 +1,4 @@
-# mail-server-dev
+# <img src="packages/web/public/favicon.svg" width="32" height="32" alt="" align="top"> mail-server-dev
 
 [![CI](https://github.com/Netoun/mail-server-dev/actions/workflows/ci.yml/badge.svg)](https://github.com/Netoun/mail-server-dev/actions/workflows/ci.yml)
 [![Docker Pulls](https://img.shields.io/docker/pulls/netoun/mail-server-dev)](https://hub.docker.com/r/netoun/mail-server-dev)

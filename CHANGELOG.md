@@ -14,7 +14,7 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - New look for the web UI:
-  - A new mark and favicon: a mail stacked on a server unit.
+  - A new mark, `<v>`: an envelope flap between two code chevrons, in the favicon, the README and the header.
   - Geist and Geist Mono replace Exo 2, bundled with the app (no font CDN). The image gains about 147 KB of font files; a browser loads only the Latin ones, about 52 KB.
   - The list and mail page are light, and the received mail is framed on a dark stage. Dark mode is unchanged in how it is chosen.
 - The header shows the SMTP port the server listens on and its version. Notify and Auto-open are toggle buttons instead of a settings menu.

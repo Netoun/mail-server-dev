@@ -91,7 +91,7 @@ ul {
   --action-fg: #ffffff;
   --stage: #16171d;
   --stage-violet: #2a1d5c;
-  --mark-seal: #8b63ff;
+  --mark-tile: #16131f;
   color-scheme: light;
 }
 
@@ -109,7 +109,7 @@ ul {
   --action: #ffffff;
   --action-fg: #000000;
   --stage: #0e0d12;
-  --mark-seal: #6c3bff;
+  --mark-tile: #2a2142;
   color-scheme: dark;
 }
 

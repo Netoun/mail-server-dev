@@ -94,30 +94,15 @@ export const MenuIcon = make(<path d="M4 7h16M4 12h16M4 17h16" />);
 export const CloseIcon = make(<path d="M6 6l12 12M18 6 6 18" />);
 export const CheckIcon = make(<path d="m5 12.5 4.5 4.5L19 7.5" />);
 
-/** The mark: a mail stacked on a server unit, with the violet light that also marks unread mail. */
+/** The mark: an envelope flap between two code chevrons, `<v>`. Same drawing as the favicon. */
 export function Mark({ size = 28 }: { size?: number }) {
   return (
     <svg aria-hidden="true" width={size} height={size} viewBox="0 0 32 32">
-      <rect x=".5" y=".5" width="31" height="31" rx="9" fill="var(--ink)" />
-      <g
-        fill="none"
-        stroke="var(--canvas)"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <rect x="7" y="7" width="18" height="10" rx="3" />
-        <path d="M8.6 9.2 16 13.2l7.4-4" />
-        <rect x="7" y="19.5" width="18" height="6" rx="3" />
+      <rect width="32" height="32" rx="8" fill="var(--mark-tile)" />
+      <g fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M11.5 23 5.5 16l6-7M20.5 9l6 7-6 7" stroke="#ffffff" />
+        <path d="m11.5 9 4.5 4.5L20.5 9" stroke="#a48bff" />
       </g>
-      <circle cx="11" cy="22.5" r="1.4" fill="var(--mark-seal)" />
-      <path
-        d="M15 22.5h6"
-        stroke="var(--canvas)"
-        stroke-width="2"
-        stroke-linecap="round"
-        opacity=".45"
-      />
     </svg>
   );
 }
