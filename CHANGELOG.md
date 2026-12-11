@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A Checks tab and `GET /api/mails/:id/checks`: static checks of a mail (links to localhost or private
+  addresses, HTML over 102 KB, missing `List-Unsubscribe`, text part, `Message-ID` or `Date`, `img`
+  without `alt`, `<html>` without `lang`, `cid:` without attachment). No network call.
 - SMTP fault injection: `SMTP_FAULT_RULES` points to a JSON file of `{"match", "reply", "delay_ms"}` rules applied to each `RCPT TO` (`*` wildcard, last match wins) to answer with an error code and/or after a delay. A rejected recipient is not stored. The file shows in `GET /api/config` and on the home page; an invalid file stops startup.
 
 ## [0.5.0] - 2026-12-10

@@ -1,3 +1,4 @@
+mod checks;
 mod db;
 mod eml_import;
 mod faults;
@@ -1539,6 +1540,67 @@ mod tests {
             .await
             .unwrap();
         (status, serde_json::from_slice(&bytes).unwrap_or_default())
+    }
+
+    #[tokio::test]
+    async fn test_checks_api_reports_the_checks_of_the_raw_message() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        let raw: &[u8] = b"From: a@example.com\r\nTo: b@example.com\r\nSubject: Hi\r\nContent-Type: text/html\r\n\r\n<html lang=\"en\"><a href=\"http://localhost:3000\">x</a></html>\r\n";
+        conn.execute(
+            "INSERT INTO mails (from_address, from_name, to_address, to_name, subject, html, text, date, is_read, raw) VALUES ('a','a','b','b','s','','','2024-01-01T00:00:00Z',0,?)",
+            [raw],
+        )
+        .unwrap();
+        let id = conn.last_insert_rowid();
+        drop(conn);
+
+        let (sender, _) = broadcast::channel(4);
+        let server = Arc::new(RestServer::new(db_path.clone(), sender));
+        let get = |id: i64| {
+            let server = Arc::clone(&server);
+            async move {
+                let response = server
+                    .router()
+                    .oneshot(
+                        axum::http::Request::builder()
+                            .uri(format!("/api/mails/{id}/checks"))
+                            .body(axum::body::Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                let status = response.status();
+                let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+                    .await
+                    .unwrap();
+                (
+                    status,
+                    serde_json::from_slice::<serde_json::Value>(&bytes).unwrap_or_default(),
+                )
+            }
+        };
+        let (status, body) = get(id).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let ids: Vec<&str> = body
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                "local-link",
+                "no-text-part",
+                "message-id-missing",
+                "date-missing",
+                "list-unsubscribe"
+            ]
+        );
+        assert_eq!(body[0]["niveau"], "error");
+        assert_eq!(body[0]["détail"], "http://localhost:3000");
+        assert_eq!(get(id + 1).await.0, axum::http::StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
