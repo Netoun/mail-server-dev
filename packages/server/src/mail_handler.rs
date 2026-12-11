@@ -226,7 +226,7 @@ impl MailinHandler {
             }
         }
 
-        let sse_mail = StoredMail {
+        let mut sse_mail = StoredMail {
             id: mail_id,
             from_address: from_address.clone(),
             from_name: from_name.to_string(),
@@ -241,7 +241,10 @@ impl MailinHandler {
             date: date.clone(),
             is_read: false,
             attachments: stored_attachments,
+            links: Vec::new(),
+            codes: Vec::new(),
         };
+        sse_mail.extract();
         self.logger.verbose(format!(
             "Received mail {mail_id} from {from_address} to {to_address}: {subject}"
         ));
