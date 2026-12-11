@@ -16,6 +16,7 @@ import {
   widthSelect,
 } from "./mail-body.css";
 import { DownloadIcon } from "../../../lib/icons";
+import { usePreviewStore } from "../../../lib/preview-store";
 import { btnOutline, segment, segmentCount, segmented, stage } from "../../../lib/ui.css";
 
 export type MailSource = { id: number; text: string; size: number };
@@ -38,6 +39,15 @@ const WIDTHS = ["100%", "1440", "1024", "768", "425", "375", "320"];
 export const rewriteDeviceWidth = (html: string) =>
   html.replace(/\(\s*((?:min-|max-)?)device-width/g, "($1width");
 
+// The preview frame is always a light scheme, so the mail's dark rules never apply. In dark mode
+// they are forced on (an always-true min-width) and its light rules off (an always-false one).
+export const rewriteColorScheme = (html: string, dark: boolean) =>
+  dark
+    ? html
+        .replace(/\(\s*prefers-color-scheme\s*:\s*dark\s*\)/gi, "(min-width: 0px)")
+        .replace(/\(\s*prefers-color-scheme\s*:\s*light\s*\)/gi, "(max-width: 0px)")
+    : html;
+
 const formatSize = (bytes: number) =>
   bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
 
@@ -46,7 +56,10 @@ const formatSize = (bytes: number) =>
 export const MailBody = ({ html, text, source, headers, checks }: MailBodyProps) => {
   const frame = useRef<HTMLIFrameElement>(null);
   const [chosen, setChosen] = useState<View>("html");
-  const [width, setWidth] = useState("100%");
+  const width = usePreviewStore((state) => state.width);
+  const setWidth = usePreviewStore((state) => state.setWidth);
+  const dark = usePreviewStore((state) => state.dark);
+  const toggleDark = usePreviewStore((state) => state.toggleDark);
 
   // The chosen view falls back to the part the mail has: HTML first, then text.
   const view: View =
@@ -132,6 +145,11 @@ export const MailBody = ({ html, text, source, headers, checks }: MailBodyProps)
         </div>
         <span class={toolbarSpacer} />
         {view === "html" && (
+          <button type="button" class={btnOutline} aria-pressed={dark} onClick={toggleDark}>
+            prefers-color-scheme: dark
+          </button>
+        )}
+        {view === "html" && (
           <select
             class={`${btnOutline} ${widthSelect}`}
             aria-label="Preview width"
@@ -167,7 +185,7 @@ export const MailBody = ({ html, text, source, headers, checks }: MailBodyProps)
               style={{ width: width === "100%" ? "100%" : `${width}px` }}
               title="Mail content"
               sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-              srcdoc={`<base target="_blank">${rewriteDeviceWidth(html)}`}
+              srcdoc={`<base target="_blank">${rewriteColorScheme(rewriteDeviceWidth(html), dark)}`}
               onLoad={() => setDoc(frame.current?.contentDocument?.documentElement ?? null)}
             />
           </div>
