@@ -54,6 +54,19 @@ pub struct StoredMail {
     pub date: String,
     pub is_read: bool,
     pub attachments: Vec<Attachment>,
+    /// `http(s)` URLs of the HTML and the text, computed when the mail is read.
+    pub links: Vec<String>,
+    /// Candidate one-time codes (4 to 8 isolated digits), computed when the mail is read.
+    pub codes: Vec<String>,
+}
+
+impl StoredMail {
+    /// Fill `links` and `codes` from the mail's own HTML and text; call it before the HTML is
+    /// rewritten or left out.
+    pub fn extract(&mut self) {
+        self.links = crate::extract::links(&self.html, &self.text);
+        self.codes = crate::extract::codes(&self.html, &self.text);
+    }
 }
 
 /// What the SSE stream pushes to every open tab.
