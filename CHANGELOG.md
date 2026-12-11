@@ -17,6 +17,7 @@ All notable changes to this project are documented here. The format follows
   `GET /api/mails/:id/links` lists the URLs of a mail.
 - SMTP fault injection: `SMTP_FAULT_RULES` points to a JSON file of `{"match", "reply", "delay_ms"}` rules applied to each `RCPT TO` (`*` wildcard, last match wins) to answer with an error code and/or after a delay. A rejected recipient is not stored. The file shows in `GET /api/config` and on the home page; an invalid file stops startup.
 - `DELETE /api/mails?<filters>` deletes the mails `GET /api/mails?<filters>` returns (attachments included), answers how many and broadcasts a `delete` event per mail; a query without a filter or with an empty value is a `400`, and `DELETE /api/mails` alone still deletes everything.
+- A `prefers-color-scheme: dark` toggle on the HTML view forces the mail's dark rules on and its light rules off, so a dark template can be checked; a mail without them looks the same in both positions.
 
 ## [0.5.0] - 2026-12-10
 

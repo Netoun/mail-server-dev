@@ -2,7 +2,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 
-import { MailBody, rewriteDeviceWidth } from "./mail-body";
+import { MailBody, rewriteColorScheme, rewriteDeviceWidth } from "./mail-body";
+import { usePreviewStore } from "../../../lib/preview-store";
 
 // Class names are irrelevant here, and vanilla-extract output is not built in the test run.
 vi.mock("./mail-headers.css", () => ({ headerKey: "", headersTable: "", headerValue: "" }));
@@ -25,7 +26,11 @@ vi.mock("./mail-body.css", () => ({
   widthSelect: "",
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  // The preview options are kept in a module-level store: give every test a fresh one.
+  usePreviewStore.setState({ width: "100%", dark: false });
+});
 
 const frame = () => document.querySelector("iframe");
 
@@ -124,6 +129,90 @@ test("device-width media queries are rewritten to width", () => {
   );
   const viewport = '<meta name="viewport" content="width=device-width">';
   expect(rewriteDeviceWidth(viewport)).toBe(viewport);
+});
+
+test("dark mode forces the mail's prefers-color-scheme rules on, and its light rules off", () => {
+  expect(
+    rewriteColorScheme(
+      "@media (prefers-color-scheme: dark) {} @media screen and (prefers-color-scheme: light) {}",
+      true,
+    ),
+  ).toBe("@media (min-width: 0px) {} @media screen and (max-width: 0px) {}");
+  // Spaces and case are tolerated, as some senders write them.
+  expect(rewriteColorScheme("@media ( Prefers-Color-Scheme :dark ) {}", true)).toBe(
+    "@media (min-width: 0px) {}",
+  );
+  const html = "<p>No scheme here</p>";
+  expect(rewriteColorScheme(html, false)).toBe(html);
+  expect(rewriteColorScheme(html, true)).toBe(html);
+});
+
+test("the dark toggle rewrites the srcdoc of a mail with dark rules", () => {
+  const html = "<style>@media (prefers-color-scheme: dark) { body { background: #000 } }</style>";
+  render(<MailBody html={html} text="Hi" />);
+
+  const toggle = screen.getByRole("button", { name: "prefers-color-scheme: dark" });
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  const light = frame()?.getAttribute("srcdoc");
+  expect(light).toContain("(prefers-color-scheme: dark)");
+
+  fireEvent.click(toggle);
+
+  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  const dark = frame()?.getAttribute("srcdoc");
+  expect(dark).not.toBe(light);
+  expect(dark).toContain("(min-width: 0px)");
+  expect(dark).not.toContain("(prefers-color-scheme: dark)");
+});
+
+test("the dark toggle leaves a mail without dark rules identical", () => {
+  render(<MailBody html="<p>Bright</p>" text="Bright" />);
+
+  const before = frame()?.getAttribute("srcdoc");
+  fireEvent.click(screen.getByRole("button", { name: "prefers-color-scheme: dark" }));
+
+  expect(frame()?.getAttribute("srcdoc")).toBe(before);
+});
+
+test("the frame never allows scripts, in light or dark mode", () => {
+  render(<MailBody html="<p>Hi</p>" text="Hi" />);
+  expect(frame()?.getAttribute("sandbox")).not.toContain("allow-scripts");
+
+  fireEvent.click(screen.getByRole("button", { name: "prefers-color-scheme: dark" }));
+  expect(frame()?.getAttribute("sandbox")).not.toContain("allow-scripts");
+});
+
+test("the dark choice is kept when another mail renders", () => {
+  const { rerender } = render(<MailBody html="<p>First</p>" text="First" />);
+  fireEvent.click(screen.getByRole("button", { name: "prefers-color-scheme: dark" }));
+
+  rerender(<MailBody html="<p>Second</p>" text="Second" />);
+
+  expect(
+    screen.getByRole("button", { name: "prefers-color-scheme: dark" }).getAttribute("aria-pressed"),
+  ).toBe("true");
+});
+
+test("the dark choice survives the page unmounting while the next mail loads", () => {
+  render(<MailBody html="<p>First</p>" text="First" />);
+  fireEvent.click(screen.getByRole("button", { name: "prefers-color-scheme: dark" }));
+  cleanup();
+
+  render(<MailBody html="<p>Second</p>" text="Second" />);
+
+  expect(
+    screen.getByRole("button", { name: "prefers-color-scheme: dark" }).getAttribute("aria-pressed"),
+  ).toBe("true");
+});
+
+test("the width choice survives the page unmounting while the next mail loads", () => {
+  render(<MailBody html="<p>First</p>" text="First" />);
+  fireEvent.change(screen.getByLabelText("Preview width"), { target: { value: "375" } });
+  cleanup();
+
+  render(<MailBody html="<p>Second</p>" text="Second" />);
+
+  expect(frame()?.style.width).toBe("375px");
 });
 
 test("Headers is one more view in the same switch, with its count", () => {
