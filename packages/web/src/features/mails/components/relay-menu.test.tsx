@@ -19,7 +19,7 @@ afterEach(() => {
 test("both actions are disabled when relay is not configured", () => {
   render(<RelayMenu mailId="3" enabled={false} />);
   expect((screen.getByRole("button", { name: "Relay" }) as HTMLButtonElement).disabled).toBe(true);
-  expect((screen.getByRole("button", { name: "Relay to..." }) as HTMLButtonElement).disabled).toBe(
+  expect((screen.getByRole("button", { name: "Relay to…" }) as HTMLButtonElement).disabled).toBe(
     true,
   );
 });
@@ -43,12 +43,12 @@ test("Relay does nothing when the confirmation is refused", () => {
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
-test("Relay to... posts to the typed address and shows a server error", async () => {
+test("Relay to… posts to the typed address and shows a server error", async () => {
   const fetchMock = vi.fn().mockResolvedValue(new Response("refused", { status: 502 }));
   vi.stubGlobal("fetch", fetchMock);
   window.prompt = vi.fn(() => "z@example.com");
   render(<RelayMenu mailId="3" enabled />);
-  fireEvent.click(screen.getByRole("button", { name: "Relay to..." }));
+  fireEvent.click(screen.getByRole("button", { name: "Relay to…" }));
   await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Relay failed: refused"));
   expect(fetchMock).toHaveBeenCalledWith("api/mails/3/relay/z%40example.com", { method: "POST" });
 });

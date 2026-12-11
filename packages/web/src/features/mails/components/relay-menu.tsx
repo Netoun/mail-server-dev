@@ -13,7 +13,7 @@ type RelayMenuProps = {
   children?: ComponentChildren;
 };
 
-/** "Relay" sends the mail to its original recipients after a confirmation, "Relay to..." to a typed address. */
+/** "Relay" sends the mail to its original recipients after a confirmation, "Relay to…" to a typed address. */
 export const RelayMenu = ({ mailId, enabled, children }: RelayMenuProps) => {
   const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null);
 
@@ -61,7 +61,7 @@ export const RelayMenu = ({ mailId, enabled, children }: RelayMenuProps) => {
           title={title}
           onClick={relayToAddress}
         >
-          Relay to...
+          Relay to…
         </button>
         {children}
       </div>

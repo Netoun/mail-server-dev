@@ -1056,14 +1056,23 @@ async fn healthz() -> impl IntoResponse {
 }
 
 /// Runtime settings the web UI shows on its home page: version, real ports and active options.
+/// `smtpTls`, `smtpAuth` and `autoRelay` read the variables startup already validated.
 async fn config(relay: bool) -> impl IntoResponse {
     let var =
         |name: &str, default: &str| std::env::var(name).unwrap_or_else(|_| default.to_string());
+    let on = |name: &str| matches!(var(name, "").as_str(), "true" | "1");
+    let auto_relay = !matches!(var("AUTO_RELAY", "").as_str(), "" | "false" | "0");
     Json(serde_json::json!({
         "version": env!("CARGO_PKG_VERSION"),
         "smtpPort": var("SMTP_PORT", "1025"),
         "apiPort": var("API_PORT", "1080"),
-        "options": { "staticDir": var("STATIC_DIR", "/app/public"), "relay": relay },
+        "options": {
+            "staticDir": var("STATIC_DIR", "/app/public"),
+            "relay": relay,
+            "autoRelay": relay && auto_relay,
+            "smtpTls": on("INCOMING_SECURE"),
+            "smtpAuth": crate::smtp_server::Credentials::from_env().is_some(),
+        },
     }))
 }
 

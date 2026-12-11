@@ -15,13 +15,15 @@ import {
   widthSelect,
 } from "./mail-body.css";
 import { DownloadIcon } from "../../../lib/icons";
-import { btnOutline, segment, segmentCount, segmented, stage } from "../../../lib/ui.css";
+import { btnOutline, segment, segmented } from "../../../lib/ui.css";
 
 export type MailSource = { id: number; text: string; size: number };
 
 type MailBodyProps = {
+  mailId: number;
   html: string;
   text: string;
+  /** Undefined while the source is loading. */
   source?: MailSource;
   /** Undefined while the headers are loading. */
   headers?: MailHeader[];
@@ -35,29 +37,25 @@ const WIDTHS = ["100%", "1440", "1024", "768", "425", "375", "320"];
 export const rewriteDeviceWidth = (html: string) =>
   html.replace(/\(\s*((?:min-|max-)?)device-width/g, "($1width");
 
-const formatSize = (bytes: number) =>
-  bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
-
 // Mail HTML is untrusted, so it renders in a sandboxed iframe: no script runs and links open in
 // a new tab. allow-same-origin without allow-scripts only lets the inbox read the content height.
-export const MailBody = ({ html, text, source, headers }: MailBodyProps) => {
+export const MailBody = ({ mailId, html, text, source, headers }: MailBodyProps) => {
   const frame = useRef<HTMLIFrameElement>(null);
   const [chosen, setChosen] = useState<View>("html");
   const [width, setWidth] = useState("100%");
 
-  // The chosen view falls back to the part the mail has: HTML first, then text.
+  // The chosen view falls back to the part the mail has: HTML first, then text. It is kept from
+  // one mail to the next, like the preview width.
   const view: View =
-    chosen === "headers"
-      ? "headers"
-      : chosen === "source" && source
-        ? "source"
-        : chosen === "html" && html
-          ? "html"
-          : chosen === "text" && text
-            ? "text"
-            : html
-              ? "html"
-              : "text";
+    chosen === "headers" || chosen === "source"
+      ? chosen
+      : chosen === "html" && html
+        ? "html"
+        : chosen === "text" && text
+          ? "text"
+          : html
+            ? "html"
+            : "text";
 
   // The frame grows to its content so the page scrolls, not a box inside it. Its document is
   // read from here (allow-same-origin): the mail itself never runs a script.
@@ -99,23 +97,21 @@ export const MailBody = ({ html, text, source, headers }: MailBodyProps) => {
           >
             Text
           </button>
-          {source && (
-            <button
-              type="button"
-              class={segment}
-              aria-pressed={view === "source"}
-              onClick={() => setChosen("source")}
-            >
-              Source <small class={segmentCount}>{formatSize(source.size)}</small>
-            </button>
-          )}
+          <button
+            type="button"
+            class={segment}
+            aria-pressed={view === "source"}
+            onClick={() => setChosen("source")}
+          >
+            Source
+          </button>
           <button
             type="button"
             class={segment}
             aria-pressed={view === "headers"}
             onClick={() => setChosen("headers")}
           >
-            Headers {headers && <small class={segmentCount}>{headers.length}</small>}
+            Headers
           </button>
         </div>
         <span class={toolbarSpacer} />
@@ -133,19 +129,23 @@ export const MailBody = ({ html, text, source, headers }: MailBodyProps) => {
             ))}
           </select>
         )}
-        {source && (
-          <a class={btnOutline} href={`api/mails/${source.id}/download`} download>
-            <DownloadIcon />
-            Download .eml
-          </a>
-        )}
+        <a class={btnOutline} href={`api/mails/${mailId}/download`} download>
+          <DownloadIcon />
+          Download .eml
+        </a>
       </div>
       {view === "headers" ? (
         <div class={panel}>{headers ? <MailHeaders headers={headers} /> : <p>Loading…</p>}</div>
-      ) : view === "source" && source ? (
-        <pre class={`${panel} ${mailText} ${mailSource}`}>{source.text}</pre>
+      ) : view === "source" ? (
+        source ? (
+          <pre class={`${panel} ${mailText} ${mailSource}`}>{source.text}</pre>
+        ) : (
+          <div class={panel}>
+            <p>Loading…</p>
+          </div>
+        )
       ) : view === "html" ? (
-        <section class={`${stage} ${frameStage}`} aria-label="Rendered mail, sandboxed">
+        <section class={frameStage} aria-label="Rendered mail, sandboxed">
           <div class={frameScroller}>
             <iframe
               ref={frame}
