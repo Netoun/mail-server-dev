@@ -922,6 +922,188 @@ mod tests {
         assert!(files.iter().all(|f| !f.exists()) && !orphan.exists());
     }
 
+    /// Inserts a mail to `to` (with `raw` headers) and an attachment file when asked.
+    fn insert_filtered_mail(
+        conn: &Connection,
+        attachments_dir: &std::path::Path,
+        to: &str,
+        raw: &str,
+        attachment: bool,
+    ) -> (i64, Option<std::path::PathBuf>) {
+        conn.execute(
+            "INSERT INTO mails (from_address, from_name, subject, to_address, to_name, html, text, date, to_list, raw, is_read) VALUES ('f@example.com', 'F', 's', ?1, '', '', '', '2024-01-01T00:00:00Z', ?2, ?3, 0)",
+            rusqlite::params![
+                to,
+                serde_json::json!([{ "address": to, "name": "" }]).to_string(),
+                raw.as_bytes()
+            ],
+        )
+        .unwrap();
+        let id = conn.last_insert_rowid();
+        let file = attachment.then(|| {
+            let name = format!("{id}_0_a.txt");
+            let path = attachments_dir.join(&name);
+            std::fs::write(&path, b"bytes").unwrap();
+            conn.execute(
+                "INSERT INTO attachments (mail_id, filename, content_type, content_disposition, size_bytes, file_url)
+                 VALUES (?, 'a.txt', 'text/plain', 'attachment', 5, ?)",
+                rusqlite::params![id, format!("/attachments/{name}")],
+            )
+            .unwrap();
+            path
+        });
+        (id, file)
+    }
+
+    async fn delete_uri(server: &Arc<RestServer>, uri: &str) -> (axum::http::StatusCode, String) {
+        let response = Arc::clone(server)
+            .router()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(axum::http::Method::DELETE)
+                    .uri(uri)
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (status, String::from_utf8(bytes.to_vec()).unwrap())
+    }
+
+    #[tokio::test]
+    async fn test_filtered_delete_removes_only_matching_mails_and_files() {
+        let (temp_dir, db_path) = setup_test_db();
+        let attachments_dir = temp_dir.path().join("attachments");
+        std::fs::create_dir_all(&attachments_dir).unwrap();
+        let conn = Connection::open(&db_path).unwrap();
+        let (_, _) = insert_filtered_mail(&conn, &attachments_dir, "a@example.com", "", false);
+        let (a2, a2_file) =
+            insert_filtered_mail(&conn, &attachments_dir, "a@example.com", "", true);
+        let (b, b_file) = insert_filtered_mail(&conn, &attachments_dir, "b@example.com", "", true);
+        drop(conn);
+
+        let (sender, _) = broadcast::channel(8);
+        let server = Arc::new(RestServer::with_attachments_dir(
+            db_path.clone(),
+            sender,
+            attachments_dir,
+        ));
+        let (status, body) = delete_uri(&server, "/api/mails?to=a@example.com").await;
+        assert_eq!((status, body.as_str()), (axum::http::StatusCode::OK, "2"));
+
+        let conn = Connection::open(&db_path).unwrap();
+        let ids: Vec<i64> = conn
+            .prepare("SELECT id FROM mails")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(ids, vec![b]);
+        let rows = |id: i64| -> i64 {
+            conn.query_row(
+                "SELECT COUNT(*) FROM attachments WHERE mail_id = ?",
+                [id],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!((rows(a2), rows(b)), (0, 1));
+        assert!(!a2_file.unwrap().exists() && b_file.unwrap().exists());
+
+        let (status, body) = delete_uri(&server, "/api/mails?to=nobody@example.com").await;
+        assert_eq!((status, body.as_str()), (axum::http::StatusCode::OK, "0"));
+    }
+
+    #[tokio::test]
+    async fn test_filtered_delete_matches_headers() {
+        let (temp_dir, db_path) = setup_test_db();
+        let attachments_dir = temp_dir.path().join("attachments");
+        let conn = Connection::open(&db_path).unwrap();
+        let tagged = "X-Tag: worker-1\r\nSubject: s\r\n\r\nbody";
+        insert_filtered_mail(&conn, &attachments_dir, "a@example.com", tagged, false);
+        let (other, _) = insert_filtered_mail(
+            &conn,
+            &attachments_dir,
+            "a@example.com",
+            "X-Tag: worker-2\r\n\r\nbody",
+            false,
+        );
+        drop(conn);
+
+        let (sender, _) = broadcast::channel(8);
+        let server = Arc::new(RestServer::new(db_path.clone(), sender));
+        let (status, body) = delete_uri(&server, "/api/mails?headers.x-tag=worker-1").await;
+        assert_eq!((status, body.as_str()), (axum::http::StatusCode::OK, "1"));
+        let conn = Connection::open(&db_path).unwrap();
+        let left: i64 = conn
+            .query_row("SELECT id FROM mails", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, other);
+        drop(temp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_filtered_delete_without_usable_filter_is_rejected() {
+        let (_temp_dir, db_path) = setup_test_db();
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute("INSERT INTO mails (subject, is_read) VALUES ('a', 0)", [])
+            .unwrap();
+        drop(conn);
+
+        let (sender, _) = broadcast::channel(8);
+        let server = Arc::new(RestServer::new(db_path.clone(), sender));
+        for uri in [
+            "/api/mails?skip=1",
+            "/api/mails?summary=true",
+            "/api/mails?",
+            "/api/mails?to=",
+            "/api/mails?subject=a&to=",
+        ] {
+            let (status, _) = delete_uri(&server, uri).await;
+            assert_eq!(status, axum::http::StatusCode::BAD_REQUEST, "{uri}");
+        }
+        let conn = Connection::open(&db_path).unwrap();
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM mails", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 1);
+    }
+
+    #[tokio::test]
+    async fn test_filtered_delete_broadcasts_one_delete_event_per_mail() {
+        let (temp_dir, db_path) = setup_test_db();
+        let attachments_dir = temp_dir.path().join("attachments");
+        let conn = Connection::open(&db_path).unwrap();
+        let (a1, _) = insert_filtered_mail(&conn, &attachments_dir, "a@example.com", "", false);
+        let (a2, _) = insert_filtered_mail(&conn, &attachments_dir, "a@example.com", "", false);
+        insert_filtered_mail(&conn, &attachments_dir, "b@example.com", "", false);
+        drop(conn);
+
+        let (sender, mut rx) = broadcast::channel(8);
+        let server = Arc::new(RestServer::with_attachments_dir(
+            db_path,
+            sender,
+            attachments_dir,
+        ));
+        let (status, _) = delete_uri(&server, "/api/mails?to=a@example.com").await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let mut ids = Vec::new();
+        while let Ok(event) = rx.try_recv() {
+            let (name, json) = event.to_sse();
+            assert_eq!(name, "delete");
+            let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+            ids.push(json["id"].as_i64().unwrap());
+        }
+        ids.sort();
+        assert_eq!(ids, vec![a1, a2]);
+        drop(temp_dir);
+    }
+
     #[tokio::test]
     async fn test_healthz_returns_true() {
         let (_temp_dir, db_path) = setup_test_db();
