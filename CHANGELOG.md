@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- SMTP fault injection: `SMTP_FAULT_RULES` points to a JSON file of `{"match", "reply", "delay_ms"}` rules applied to each `RCPT TO` (`*` wildcard, last match wins) to answer with an error code and/or after a delay. A rejected recipient is not stored. The file shows in `GET /api/config` and on the home page; an invalid file stops startup.
+
 ## [0.5.0] - 2026-12-10
 
 ### Added

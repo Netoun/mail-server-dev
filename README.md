@@ -78,6 +78,7 @@ From another container in the same Compose project, the SMTP host is `mail`, por
 | `OUTGOING_SECURE`                | `false`       | `true` uses TLS on connect                                                                    |
 | `AUTO_RELAY`                     | unset         | `true` relays every received mail; an address relays them all to it (needs `OUTGOING_HOST`)   |
 | `AUTO_RELAY_RULES`               | unset         | JSON file of `{"allow": pattern}` / `{"deny": pattern}` (`*` wildcard, last match wins)       |
+| `SMTP_FAULT_RULES`               | unset         | JSON file of SMTP faults per recipient (see below); unset, every recipient is accepted        |
 | `INCOMING_USER`, `INCOMING_PASS` | unset         | SMTP AUTH (PLAIN or LOGIN) required with these; unset, AUTH accepts anything                  |
 | `INCOMING_SECURE`                | `false`       | `true` serves SMTP over TLS on connect (needs the two below); STARTTLS is never offered       |
 | `INCOMING_CERT`, `INCOMING_KEY`  | unset         | PEM certificate chain and private key for `INCOMING_SECURE`; unreadable files stop startup    |
@@ -87,6 +88,23 @@ From another container in the same Compose project, the SMTP host is `mail`, por
 | `HTTPS_CERT`, `HTTPS_KEY`        | unset         | PEM certificate chain and private key for `HTTPS`; unreadable files stop startup              |
 | `WEB_USER`, `WEB_PASS`           | unset         | Credentials guarding the UI, API, events and attachments (not `/healthz`); unset, all open    |
 | `WEB_AUTH`                       | `session`     | `session`: login page and session cookie, API also takes Basic; `basic`: browser Basic dialog |
+
+### SMTP fault injection
+
+To test how an application handles SMTP rejections, retries and timeouts, point `SMTP_FAULT_RULES`
+at a JSON file. Each rule applies to the `RCPT TO` address (`*` wildcard, case-insensitive) and
+gives a `reply` code (400 to 599), a `delay_ms` before the answer, or both. The last rule that
+matches wins, and an address no rule matches is accepted. A rejected recipient is not stored, and
+each fault is logged at the `normal` level. An invalid file stops the server at startup, and the
+file shows in `GET /api/config` (`options.faultRules`) and on the home page.
+
+```json
+[
+  { "match": "fail@example.com", "reply": 550 },
+  { "match": "temp@*", "reply": 451 },
+  { "match": "*@slow.example.com", "delay_ms": 5000 }
+]
+```
 
 ### MailDev aliases and flags
 

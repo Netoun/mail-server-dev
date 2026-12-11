@@ -1,5 +1,6 @@
 mod db;
 mod eml_import;
+mod faults;
 mod headers;
 mod listen;
 mod log;
@@ -187,6 +188,14 @@ async fn run_server() {
                 std::process::exit(1);
             }
         },
+        Ok(None) => {}
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    }
+    match faults::FaultRules::from_env() {
+        Ok(Some(rules)) => smtp_server = smtp_server.with_fault_rules(rules),
         Ok(None) => {}
         Err(e) => {
             eprintln!("{e}");

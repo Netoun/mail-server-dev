@@ -54,3 +54,24 @@ test("shows the real host and SMTP port, the version and the client settings", a
   // The .env snippet uses the same port.
   expect(document.body.textContent).toContain("SMTP_PORT=2525");
 });
+
+test("shows the fault rules file when SMTP_FAULT_RULES is set", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => ({
+      json: async () => ({
+        version: "1.2.3",
+        smtpPort: "2525",
+        apiPort: "1080",
+        options: { staticDir: "/app/public", relay: false, faultRules: "/etc/faults.json" },
+      }),
+    })),
+  );
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Home />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("/etc/faults.json")).toBeTruthy();
+  expect(screen.getByText("SMTP faults")).toBeTruthy();
+});
