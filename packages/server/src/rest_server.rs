@@ -1242,7 +1242,8 @@ async fn config(relay: bool) -> impl IntoResponse {
         "version": env!("CARGO_PKG_VERSION"),
         "smtpPort": var("SMTP_PORT", "1025"),
         "apiPort": var("API_PORT", "1080"),
-        "options": { "staticDir": var("STATIC_DIR", "/app/public"), "relay": relay },
+        "options": { "staticDir": var("STATIC_DIR", "/app/public"), "relay": relay,
+                     "faultRules": crate::faults::FaultRules::path_from_env() },
     }))
 }
 

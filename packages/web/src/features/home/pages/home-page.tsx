@@ -24,7 +24,7 @@ export type ServerConfig = {
   version: string;
   smtpPort: string;
   apiPort: string;
-  options: { staticDir: string; relay: boolean };
+  options: { staticDir: string; relay: boolean; faultRules?: string | null };
 };
 
 const COMPOSE = `mail:
@@ -128,6 +128,12 @@ export function Home() {
               <dt>SMTP port</dt>
               <dd>{port}</dd>
             </div>
+            {data?.options.faultRules && (
+              <div>
+                <dt>SMTP faults</dt>
+                <dd>{data.options.faultRules}</dd>
+              </div>
+            )}
             {data && (
               <div>
                 <dt>Version</dt>
