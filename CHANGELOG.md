@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A Checks tab and `GET /api/mails/:id/checks`: static checks of a mail (links to localhost or private
+  addresses, HTML over 102 KB, missing `List-Unsubscribe`, text part, `Message-ID` or `Date`, `img`
+  without `alt`, `<html>` without `lang`, `cid:` without attachment). No network call.
+
 ## [0.5.0] - 2026-12-10
 
 ### Added
