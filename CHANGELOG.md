@@ -11,6 +11,10 @@ All notable changes to this project are documented here. The format follows
 - A Checks tab and `GET /api/mails/:id/checks`: static checks of a mail (links to localhost or private
   addresses, HTML over 102 KB, missing `List-Unsubscribe`, text part, `Message-ID` or `Date`, `img`
   without `alt`, `<html>` without `lang`, `cid:` without attachment). No network call.
+- `GET /api/mails/wait?<filters>&since=<id>&timeout=<s>` answers as soon as a matching mail
+  arrives (200 and the mail, or 204 after the timeout, 60 s at most), so tests stop polling.
+  Mails also carry `links[]` and `codes[]` (one-time code candidates), and
+  `GET /api/mails/:id/links` lists the URLs of a mail.
 
 ## [0.5.0] - 2026-12-10
 

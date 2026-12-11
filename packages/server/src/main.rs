@@ -1,6 +1,7 @@
 mod checks;
 mod db;
 mod eml_import;
+mod extract;
 mod headers;
 mod listen;
 mod log;
@@ -2161,6 +2162,112 @@ Content-ID: <logo@acme>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=
             std::env::remove_var("AUTO_RELAY");
             std::env::remove_var("AUTO_RELAY_RULES");
         }
+    }
+
+    /// Sends one text mail by SMTP to the server listening on `port`.
+    async fn send_text_mail(port: u16, subject: &str, body: &str) {
+        use std::io::{BufRead, BufReader, Write};
+        let script = format!(
+            "EHLO test\r\nMAIL FROM:<a@example.com>\r\nRCPT TO:<b@example.com>\r\nDATA\r\nFrom: a@example.com\r\nTo: b@example.com\r\nSubject: {subject}\r\n\r\n{body}\r\n.\r\nQUIT\r\n"
+        );
+        tokio::task::spawn_blocking(move || {
+            let stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut writer = stream;
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            writer.write_all(script.as_bytes()).unwrap();
+            let mut all = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                all.push_str(&line);
+                line.clear();
+            }
+            assert!(all.contains("250"), "{all}");
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_wait_answers_when_the_mail_arrives_and_expires_with_204() {
+        let (temp_dir, db_path) = setup_test_db();
+        let (sender, _) = broadcast::channel(16);
+        let handler = mail_handler::MailinHandler::new(db_path.clone(), sender.clone())
+            .with_attachments_dir(temp_dir.path().join("a"));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || smtp_server::serve(listener, handler, None, None, Vec::new()));
+        let server = Arc::new(RestServer::new(db_path, sender));
+        let get = |uri: &str| {
+            let router = Arc::clone(&server).router();
+            let uri = uri.to_string();
+            async move {
+                let response = router
+                    .oneshot(
+                        axum::http::Request::builder()
+                            .uri(uri)
+                            .body(axum::body::Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                let status = response.status();
+                let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                    .await
+                    .unwrap();
+                (status, body.to_vec())
+            }
+        };
+
+        // A request sent before the mail is answered by it, and only by a mail that matches
+        let waiting = tokio::spawn(get("/api/mails/wait?subject=magic&timeout=10"));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        send_text_mail(port, "Other", "Nothing here").await;
+        send_text_mail(
+            port,
+            "Your magic link",
+            "Sign in: https://app.example.com/magic?token=abc\r\nCode 482913",
+        )
+        .await;
+        let (status, body) = tokio::time::timeout(Duration::from_secs(10), waiting)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let mail: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(mail["subject"], "Your magic link");
+        assert_eq!(mail["id"], 2);
+        assert_eq!(mail["links"][0], "https://app.example.com/magic?token=abc");
+        assert_eq!(mail["codes"][0], "482913");
+
+        // A mail already stored after `since` comes back at once
+        let started = std::time::Instant::now();
+        let (status, body) = get("/api/mails/wait?since=1&timeout=30").await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap()["id"],
+            2
+        );
+        assert!(started.elapsed() < Duration::from_secs(2));
+
+        // Nothing newer: 204 once the timeout has passed, never an error
+        let started = std::time::Instant::now();
+        let (status, body) = get("/api/mails/wait?since=2&timeout=1").await;
+        assert_eq!(status, axum::http::StatusCode::NO_CONTENT);
+        assert!(body.is_empty());
+        assert!(started.elapsed() >= Duration::from_millis(900));
+        let (status, _) = get("/api/mails/wait?subject=absent&timeout=0").await;
+        assert_eq!(status, axum::http::StatusCode::NO_CONTENT);
+
+        // Links of one mail
+        let (status, body) = get("/api/mails/2/links").await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(body, br#"["https://app.example.com/magic?token=abc"]"#);
+        assert_eq!(
+            get("/api/mails/99/links").await.0,
+            axum::http::StatusCode::NOT_FOUND
+        );
+        drop(temp_dir);
     }
 
     /// Receives one mail by SMTP on a server that auto-relays to `outgoing`.
