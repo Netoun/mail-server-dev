@@ -82,6 +82,25 @@ const { links, codes } = await res.json();
 await page.goto(links[0]); // or: await page.fill("#otp", codes[0]);
 ```
 
+## MCP server for coding agents
+
+`POST /mcp` speaks the Model Context Protocol (Streamable HTTP, no session) so Claude Code, Cursor
+or a Playwright agent can sign up, wait for the mail and follow the magic link or type the code by
+itself. Tools: `list_mails`, `search_mails` (`from`, `to`, `subject`), `wait_for_mail` (same
+filters, `since`, `timeout`), `get_links` (`id`) and `delete_mails` (`id` or `all`). They return
+sender, subject, links, codes and headers; the body of a mail is written by its sender, so it comes
+back only with `include_body: true`, under `body.untrusted`. With `WEB_USER`/`WEB_PASS` the
+endpoint asks for Basic credentials; it lives under `BASE_PATHNAME` and is off with `DISABLE_WEB`.
+
+```bash
+claude mcp add --transport http mail http://localhost:1080/mcp
+# with credentials: --header "Authorization: Basic $(printf 'user:pass' | base64)"
+```
+
+```json
+{ "mcpServers": { "mail": { "url": "http://localhost:1080/mcp" } } }
+```
+
 ## Configuration
 
 | Variable                         | Default       | Purpose                                                                                       |

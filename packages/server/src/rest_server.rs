@@ -278,6 +278,16 @@ impl RestServer {
                 }),
             )
             .route(
+                "/mcp",
+                post({
+                    let this = Arc::clone(&self);
+                    move |body: axum::body::Bytes| {
+                        let this = Arc::clone(&this);
+                        async move { crate::mcp::handle(&this, &body).await }
+                    }
+                }),
+            )
+            .route(
                 "/api/mails/wait",
                 get({
                     let this = Arc::clone(&self);
@@ -556,7 +566,7 @@ impl RestServer {
     /// Stored mails (all, or the one `id`), oldest first when `ascending`, with attachments
     /// and `cid:` references resolved. The raw message is read only when `with_raw`, the HTML
     /// body only when `with_html` (left empty otherwise).
-    async fn load_mails(
+    pub(crate) async fn load_mails(
         self: &Arc<Self>,
         id: Option<i64>,
         ascending: bool,
@@ -667,18 +677,32 @@ impl RestServer {
             }
         }
         let query = ListQuery::from_pairs(rest);
+        match self.wait_first(since, &query, timeout, false).await {
+            Some(mail) => Json(mail).into_response(),
+            None => StatusCode::NO_CONTENT.into_response(),
+        }
+    }
+
+    /// The oldest matching mail above `since`, waiting up to `timeout` seconds (capped at
+    /// `MAX_WAIT_SECS`) for one to arrive; `None` once the time is up. With `with_headers` the
+    /// mail carries its `headers` even when no filter reads them.
+    pub(crate) async fn wait_first(
+        self: &Arc<Self>,
+        since: i64,
+        query: &ListQuery,
+        timeout: u64,
+        with_headers: bool,
+    ) -> Option<Value> {
         let deadline =
             tokio::time::Instant::now() + Duration::from_secs(timeout.min(MAX_WAIT_SECS));
         let mut receiver = self.sender.subscribe();
         let mut reread = true;
         loop {
-            if reread && let Some(mail) = self.first_match_after(since, &query).await {
-                return Json(mail).into_response();
+            if reread && let Some(mail) = self.first_match_after(since, query, with_headers).await {
+                return Some(mail);
             }
             reread = match tokio::time::timeout_at(deadline, receiver.recv()).await {
-                Err(_) | Ok(Err(broadcast::error::RecvError::Closed)) => {
-                    return StatusCode::NO_CONTENT.into_response();
-                }
+                Err(_) | Ok(Err(broadcast::error::RecvError::Closed)) => return None,
                 // Missed events: any of them may be the mail, so read the database again.
                 Ok(Err(broadcast::error::RecvError::Lagged(_))) => true,
                 Ok(Ok(MailEvent::New(mail))) => mail.id > since,
@@ -688,16 +712,20 @@ impl RestServer {
     }
 
     /// The oldest stored mail above `since` that satisfies `query`, in the `/api/mails` shape.
-    async fn first_match_after(self: &Arc<Self>, since: i64, query: &ListQuery) -> Option<Value> {
-        let mails = self
-            .load_mails(None, true, query.needs_headers(), true)
-            .await;
+    async fn first_match_after(
+        self: &Arc<Self>,
+        since: i64,
+        query: &ListQuery,
+        with_headers: bool,
+    ) -> Option<Value> {
+        let headers = with_headers || query.needs_headers();
+        let mails = self.load_mails(None, true, headers, true).await;
         mails
             .into_iter()
             .filter(|(mail, _)| mail.id > since)
             .find_map(|(mail, raw)| {
                 let mut json = serde_json::to_value(&mail).unwrap();
-                if query.needs_headers() {
+                if headers {
                     json["headers"] = maildev::headers_map(&raw).into();
                 }
                 query.matches(&json).then_some(json)
@@ -784,7 +812,10 @@ impl RestServer {
         .unwrap()
     }
 
-    async fn delete_mail(self: Arc<Self>, id: i64) -> Result<(), axum::http::StatusCode> {
+    pub(crate) async fn delete_mail(
+        self: Arc<Self>,
+        id: i64,
+    ) -> Result<(), axum::http::StatusCode> {
         let db_path = self.db_path.clone();
         let attachments_dir = self.attachments_dir.clone();
         tokio::task::spawn_blocking(move || {
@@ -845,7 +876,7 @@ impl RestServer {
         .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?
     }
 
-    async fn delete_all_mails(self: Arc<Self>) -> Result<(), axum::http::StatusCode> {
+    pub(crate) async fn delete_all_mails(self: Arc<Self>) -> Result<(), axum::http::StatusCode> {
         let db_path = self.db_path.clone();
         let attachments_dir = self.attachments_dir.clone();
         tokio::task::spawn_blocking(move || {
