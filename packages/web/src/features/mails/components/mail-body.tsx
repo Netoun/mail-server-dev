@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 
-import type { MailHeader } from "../../../types/mail.type";
+import type { MailCheck, MailHeader } from "../../../types/mail.type";
+import { MailChecks } from "./mail-checks";
 import { MailHeaders } from "./mail-headers";
 
 import {
@@ -25,9 +26,11 @@ type MailBodyProps = {
   source?: MailSource;
   /** Undefined while the headers are loading. */
   headers?: MailHeader[];
+  /** Undefined while the checks are loading. */
+  checks?: MailCheck[];
 };
 
-type View = "html" | "text" | "source" | "headers";
+type View = "html" | "text" | "source" | "headers" | "checks";
 
 const WIDTHS = ["100%", "1440", "1024", "768", "425", "375", "320"];
 
@@ -40,15 +43,15 @@ const formatSize = (bytes: number) =>
 
 // Mail HTML is untrusted, so it renders in a sandboxed iframe: no script runs and links open in
 // a new tab. allow-same-origin without allow-scripts only lets the inbox read the content height.
-export const MailBody = ({ html, text, source, headers }: MailBodyProps) => {
+export const MailBody = ({ html, text, source, headers, checks }: MailBodyProps) => {
   const frame = useRef<HTMLIFrameElement>(null);
   const [chosen, setChosen] = useState<View>("html");
   const [width, setWidth] = useState("100%");
 
   // The chosen view falls back to the part the mail has: HTML first, then text.
   const view: View =
-    chosen === "headers"
-      ? "headers"
+    chosen === "headers" || chosen === "checks"
+      ? chosen
       : chosen === "source" && source
         ? "source"
         : chosen === "html" && html
@@ -117,6 +120,15 @@ export const MailBody = ({ html, text, source, headers }: MailBodyProps) => {
           >
             Headers {headers && <small class={segmentCount}>{headers.length}</small>}
           </button>
+          <button
+            type="button"
+            class={segment}
+            aria-pressed={view === "checks"}
+            onClick={() => setChosen("checks")}
+          >
+            Checks{" "}
+            {checks && checks.length > 0 && <small class={segmentCount}>{checks.length}</small>}
+          </button>
         </div>
         <span class={toolbarSpacer} />
         {view === "html" && (
@@ -140,7 +152,9 @@ export const MailBody = ({ html, text, source, headers }: MailBodyProps) => {
           </a>
         )}
       </div>
-      {view === "headers" ? (
+      {view === "checks" ? (
+        <div class={panel}>{checks ? <MailChecks checks={checks} /> : <p>Loading…</p>}</div>
+      ) : view === "headers" ? (
         <div class={panel}>{headers ? <MailHeaders headers={headers} /> : <p>Loading…</p>}</div>
       ) : view === "source" && source ? (
         <pre class={`${panel} ${mailText} ${mailSource}`}>{source.text}</pre>

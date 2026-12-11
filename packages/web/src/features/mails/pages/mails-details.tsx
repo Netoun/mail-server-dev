@@ -1,7 +1,7 @@
 import { basePath } from "../../../lib/base-path";
 import { formatRecipients } from "../../../utils/recipients";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Mail, MailHeader, MailList } from "../../../types/mail.type";
+import { Mail, MailCheck, MailHeader, MailList } from "../../../types/mail.type";
 import {
   detailsPage,
   detailsHead,
@@ -73,6 +73,12 @@ export const MailDetails = ({ id }: MailDetailsProps) => {
   const headers = useQuery<MailHeader[]>({
     queryKey: ["mail", id, "headers"],
     queryFn: () => fetchJson(`api/mails/${id}/headers`),
+    retry,
+  });
+
+  const checks = useQuery<MailCheck[]>({
+    queryKey: ["mail", id, "checks"],
+    queryFn: () => fetchJson(`api/mails/${id}/checks`),
     retry,
   });
 
@@ -149,7 +155,13 @@ export const MailDetails = ({ id }: MailDetailsProps) => {
           </div>
         )}
       </dl>
-      <MailBody html={data.html} text={data.text} source={source} headers={headers.data} />
+      <MailBody
+        html={data.html}
+        text={data.text}
+        source={source}
+        headers={headers.data}
+        checks={checks.data}
+      />
       <Attachments attachments={data.attachments} />
     </article>
   );
