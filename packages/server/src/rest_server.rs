@@ -328,6 +328,16 @@ impl RestServer {
                 }),
             )
             .route(
+                "/api/mails/:id/checks",
+                get({
+                    let this = Arc::clone(&self);
+                    move |Path(id): Path<i64>| {
+                        let this = Arc::clone(&this);
+                        async move { this.get_checks(id).await }
+                    }
+                }),
+            )
+            .route(
                 "/api/mails/:id/source",
                 get({
                     let this = Arc::clone(&self);
@@ -813,6 +823,23 @@ impl RestServer {
                 .query_row("SELECT raw FROM mails WHERE id = ?", [id], |row| row.get(0))
                 .map_err(|_| axum::http::StatusCode::NOT_FOUND)?;
             Ok(Json(parse_headers(&raw)))
+        })
+        .await
+        .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?
+    }
+
+    async fn get_checks(
+        self: Arc<Self>,
+        id: i64,
+    ) -> Result<Json<Vec<crate::checks::Check>>, axum::http::StatusCode> {
+        let db_path = self.db_path.clone();
+        tokio::task::spawn_blocking(move || {
+            let conn = crate::db::open_db(&db_path)
+                .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?;
+            let raw: Vec<u8> = conn
+                .query_row("SELECT raw FROM mails WHERE id = ?", [id], |row| row.get(0))
+                .map_err(|_| axum::http::StatusCode::NOT_FOUND)?;
+            Ok(Json(crate::checks::run(&raw)))
         })
         .await
         .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?
