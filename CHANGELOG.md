@@ -15,6 +15,7 @@ All notable changes to this project are documented here. The format follows
   arrives (200 and the mail, or 204 after the timeout, 60 s at most), so tests stop polling.
   Mails also carry `links[]` and `codes[]` (one-time code candidates), and
   `GET /api/mails/:id/links` lists the URLs of a mail.
+- SMTP fault injection: `SMTP_FAULT_RULES` points to a JSON file of `{"match", "reply", "delay_ms"}` rules applied to each `RCPT TO` (`*` wildcard, last match wins) to answer with an error code and/or after a delay. A rejected recipient is not stored. The file shows in `GET /api/config` and on the home page; an invalid file stops startup.
 
 ## [0.5.0] - 2026-12-10
 
