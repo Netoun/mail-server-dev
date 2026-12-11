@@ -281,9 +281,9 @@ impl RestServer {
                 "/mcp",
                 post({
                     let this = Arc::clone(&self);
-                    move |body: axum::body::Bytes| {
+                    move |headers: axum::http::HeaderMap, body: axum::body::Bytes| {
                         let this = Arc::clone(&this);
-                        async move { crate::mcp::handle(&this, &body).await }
+                        async move { crate::mcp::handle(&this, &headers, &body).await }
                     }
                 }),
             )

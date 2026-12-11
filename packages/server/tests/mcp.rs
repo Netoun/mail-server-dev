@@ -67,6 +67,16 @@ fn start(env: &[(&str, &str)]) -> Server {
 
 /// `POST /mcp` with a JSON body; returns the status code and the body.
 fn post(server: &Server, auth: Option<&str>, body: &Value) -> (u16, String) {
+    post_with(server, auth, "application/json", "", body)
+}
+
+fn post_with(
+    server: &Server,
+    auth: Option<&str>,
+    content_type: &str,
+    extra: &str,
+    body: &Value,
+) -> (u16, String) {
     let body = body.to_string();
     let auth = auth
         .map(|a| format!("Authorization: {a}\r\n"))
@@ -77,7 +87,7 @@ fn post(server: &Server, auth: Option<&str>, body: &Value) -> (u16, String) {
         .unwrap();
     write!(
         stream,
-        "POST /mcp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n{auth}Content-Type: application/json\r\nAccept: application/json, text/event-stream\r\nContent-Length: {}\r\n\r\n{body}",
+        "POST /mcp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n{auth}{extra}Content-Type: {content_type}\r\nAccept: application/json, text/event-stream\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     )
     .unwrap();
@@ -239,4 +249,26 @@ fn mcp_needs_the_web_credentials() {
     // base64("bob:secret")
     let (status, body) = post(&server, Some("Basic Ym9iOnNlY3JldA=="), &ping);
     assert_eq!(status, 200, "{body}");
+}
+
+#[test]
+fn mcp_refuses_cross_site_and_non_json_posts() {
+    let server = start(&[]);
+    let delete_all = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": "delete_mails", "arguments": { "all": true } } });
+    // A page can post `text/plain` without a preflight.
+    assert_eq!(
+        post_with(&server, None, "text/plain", "", &delete_all).0,
+        415
+    );
+    let evil = "Origin: https://evil.example.com\r\n";
+    assert_eq!(
+        post_with(&server, None, "application/json", evil, &delete_all).0,
+        403
+    );
+    let own = "Origin: http://localhost\r\n";
+    assert_eq!(
+        post_with(&server, None, "application/json", own, &delete_all).0,
+        200
+    );
 }
