@@ -9,6 +9,7 @@ mod log;
 mod mail_handler;
 mod maildev;
 mod maildev_compat;
+mod mcp;
 mod models;
 mod relay;
 mod rest_server;
