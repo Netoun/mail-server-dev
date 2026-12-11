@@ -13,7 +13,7 @@ use axum::{
     extract::{Path, Query, Request},
     http::{StatusCode, header},
     middleware,
-    response::{Html, IntoResponse},
+    response::{Html, IntoResponse, Response},
     routing::{delete, get, patch, post},
 };
 use futures_util::stream::Stream;
@@ -21,6 +21,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 use std::{convert::Infallible, fs};
 use tokio::net::TcpListener;
 use tokio::sync::broadcast;
@@ -91,6 +92,11 @@ pub(crate) fn normalize_base_pathname(raw: &str) -> String {
         format!("/{trimmed}")
     }
 }
+
+/// Default and ceiling of `GET /api/mails/wait`'s `timeout`, in seconds: under the 60 s idle
+/// limit of common reverse proxies.
+const DEFAULT_WAIT_SECS: u64 = 30;
+const MAX_WAIT_SECS: u64 = 60;
 
 pub struct RestServer {
     db_path: String,
@@ -268,6 +274,26 @@ impl RestServer {
                     move || {
                         let this = Arc::clone(&this);
                         async move { this.mark_all_read().await }
+                    }
+                }),
+            )
+            .route(
+                "/api/mails/wait",
+                get({
+                    let this = Arc::clone(&self);
+                    move |Query(pairs): Query<Vec<(String, String)>>| {
+                        let this = Arc::clone(&this);
+                        async move { this.wait_mail(pairs).await }
+                    }
+                }),
+            )
+            .route(
+                "/api/mails/:id/links",
+                get({
+                    let this = Arc::clone(&self);
+                    move |Path(id): Path<i64>| {
+                        let this = Arc::clone(&this);
+                        async move { this.get_links(id).await }
                     }
                 }),
             )
@@ -532,7 +558,7 @@ impl RestServer {
             let conn = crate::db::open_db(&db_path).unwrap();
             let sql = format!(
                 "SELECT id, from_address, from_name, to_address, to_name, subject, {}, text, date, is_read, to_list, cc_list, bcc_list, {} FROM mails WHERE (?1 IS NULL OR id = ?1) ORDER BY date {order}, id {order}",
-                if with_html { "html" } else { "''" },
+                "html",
                 if with_raw { "raw" } else { "x''" },
                 order = if ascending { "ASC" } else { "DESC" },
             );
@@ -557,6 +583,8 @@ impl RestServer {
                         date: row.get(8)?,
                         is_read: row.get::<_, i64>(9)? != 0,
                         attachments: Vec::new(), // Will be loaded below
+                        links: Vec::new(),
+                        codes: Vec::new(),
                     },
                     row.get::<_, Vec<u8>>(13)?,
                 ))
@@ -572,7 +600,10 @@ impl RestServer {
         let mut mails = Vec::new();
         for (mut mail, raw) in rows {
             mail.attachments = attachments.remove(&mail.id).unwrap_or_default();
-            if with_html {
+            mail.extract();
+            if !with_html {
+                mail.html.clear();
+            } else {
                 mail.html = rewrite_cid_references(&mail.html, &mail.attachments);
                 mail.html = self.with_base_pathname_urls(mail.html);
             }
@@ -606,6 +637,68 @@ impl RestServer {
             })
             .collect();
         Json(mails)
+    }
+
+    /// `GET /api/mails/wait?<filters>&since=<id>&timeout=<s>`: the oldest mail with an id above
+    /// `since` (default 0) that matches the filters, as soon as there is one: 200 and the mail,
+    /// or 204 once `timeout` seconds (default 30, at most `MAX_WAIT_SECS`) have passed.
+    ///
+    /// The receiver is subscribed before the database is read, so a mail stored between the two
+    /// steps is seen by one of them.
+    async fn wait_mail(self: Arc<Self>, pairs: Vec<(String, String)>) -> Response {
+        let mut since = 0;
+        let mut timeout = DEFAULT_WAIT_SECS;
+        let mut rest = Vec::new();
+        for (key, value) in pairs {
+            match key.as_str() {
+                "since" => since = value.parse().unwrap_or(0),
+                "timeout" => timeout = value.parse().unwrap_or(DEFAULT_WAIT_SECS),
+                _ => rest.push((key, value)),
+            }
+        }
+        let query = ListQuery::from_pairs(rest);
+        let deadline =
+            tokio::time::Instant::now() + Duration::from_secs(timeout.min(MAX_WAIT_SECS));
+        let mut receiver = self.sender.subscribe();
+        let mut reread = true;
+        loop {
+            if reread && let Some(mail) = self.first_match_after(since, &query).await {
+                return Json(mail).into_response();
+            }
+            reread = match tokio::time::timeout_at(deadline, receiver.recv()).await {
+                Err(_) | Ok(Err(broadcast::error::RecvError::Closed)) => {
+                    return StatusCode::NO_CONTENT.into_response();
+                }
+                // Missed events: any of them may be the mail, so read the database again.
+                Ok(Err(broadcast::error::RecvError::Lagged(_))) => true,
+                Ok(Ok(MailEvent::New(mail))) => mail.id > since,
+                Ok(Ok(MailEvent::Delete(_))) => false,
+            };
+        }
+    }
+
+    /// The oldest stored mail above `since` that satisfies `query`, in the `/api/mails` shape.
+    async fn first_match_after(self: &Arc<Self>, since: i64, query: &ListQuery) -> Option<Value> {
+        let mails = self
+            .load_mails(None, true, query.needs_headers(), true)
+            .await;
+        mails
+            .into_iter()
+            .filter(|(mail, _)| mail.id > since)
+            .find_map(|(mail, raw)| {
+                let mut json = serde_json::to_value(&mail).unwrap();
+                if query.needs_headers() {
+                    json["headers"] = maildev::headers_map(&raw).into();
+                }
+                query.matches(&json).then_some(json)
+            })
+    }
+
+    /// `GET /api/mails/:id/links`: the URLs of a mail, without marking it read.
+    async fn get_links(self: Arc<Self>, id: i64) -> Result<Json<Vec<String>>, StatusCode> {
+        let mails = self.load_mails(Some(id), true, false, false).await;
+        let (mail, _) = mails.into_iter().next().ok_or(StatusCode::NOT_FOUND)?;
+        Ok(Json(mail.links))
     }
 
     /// MailDev `GET /email`: every mail in MailDev's shape, oldest first.
@@ -867,6 +960,8 @@ impl RestServer {
                         date: row.get(8)?,
                         is_read: row.get::<_, i64>(9)? != 0,
                         attachments: Vec::new(), // Will be loaded below
+                        links: Vec::new(),
+                        codes: Vec::new(),
                     })
                 })
                 .map_err(|_| axum::http::StatusCode::NOT_FOUND)?;
@@ -880,6 +975,7 @@ impl RestServer {
         .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?;
 
         let mut mail = mail_result?;
+        mail.extract();
 
         // Load attachments for this mail
         mail.attachments = self.load_attachments_for_mail(id).await;
