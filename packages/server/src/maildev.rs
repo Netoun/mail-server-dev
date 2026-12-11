@@ -91,6 +91,16 @@ impl ListQuery {
         query
     }
 
+    /// Whether the query holds at least one `field=value` filter.
+    pub fn has_filters(&self) -> bool {
+        !self.filters.is_empty()
+    }
+
+    /// Whether a filter has an empty value, which would match every mail.
+    pub fn has_empty_filter(&self) -> bool {
+        self.filters.iter().any(|(_, v)| v.is_empty())
+    }
+
     /// Whether a filter reads `headers.*`, which needs the raw message.
     pub fn needs_headers(&self) -> bool {
         self.filters.iter().any(|(k, _)| k.starts_with("headers."))

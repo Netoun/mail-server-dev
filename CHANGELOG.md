@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `DELETE /api/mails?<filters>` deletes the mails `GET /api/mails?<filters>` returns (attachments included), answers how many and broadcasts a `delete` event per mail; a query without a filter or with an empty value is a `400`, and `DELETE /api/mails` alone still deletes everything.
+
 ## [0.5.0] - 2026-12-10
 
 ### Added

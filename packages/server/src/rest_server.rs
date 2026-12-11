@@ -10,7 +10,7 @@ use async_stream::stream as async_stream;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::{
     Json, Router,
-    extract::{Path, Query, Request},
+    extract::{Path, Query, RawQuery, Request},
     http::{StatusCode, header},
     middleware,
     response::{Html, IntoResponse},
@@ -255,9 +255,20 @@ impl RestServer {
                 "/api/mails",
                 delete({
                     let this = Arc::clone(&self);
-                    move || {
+                    move |RawQuery(raw): RawQuery, Query(pairs): Query<Vec<(String, String)>>| {
                         let this = Arc::clone(&this);
-                        async move { this.delete_all_mails().await }
+                        async move {
+                            match raw {
+                                None => this
+                                    .delete_all_mails()
+                                    .await
+                                    .map(IntoResponse::into_response),
+                                Some(_) => this
+                                    .delete_filtered_mails(ListQuery::from_pairs(pairs))
+                                    .await
+                                    .map(|count| Json(count).into_response()),
+                            }
+                        }
                     }
                 }),
             )
@@ -723,6 +734,51 @@ impl RestServer {
         })
         .await
         .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?
+    }
+
+    /// `DELETE /api/mails?<filters>`: deletes the mails `GET` with the same filters returns and
+    /// answers how many. A query without a usable filter, or with an empty value, is a `400`.
+    async fn delete_filtered_mails(
+        self: Arc<Self>,
+        query: ListQuery,
+    ) -> Result<usize, axum::http::StatusCode> {
+        if !query.has_filters() || query.has_empty_filter() {
+            return Err(axum::http::StatusCode::BAD_REQUEST);
+        }
+        let mails = self
+            .load_mails(
+                None,
+                false,
+                query.needs_headers(),
+                query.reads_field("html"),
+            )
+            .await;
+        let ids: Vec<i64> = mails
+            .iter()
+            .filter(|(mail, raw)| {
+                let mut json = serde_json::to_value(mail).unwrap();
+                if query.needs_headers() {
+                    json["headers"] = maildev::headers_map(raw).into();
+                }
+                query.matches(&json)
+            })
+            .map(|(mail, _)| mail.id)
+            .collect();
+        let db_path = self.db_path.clone();
+        let attachments_dir = self.attachments_dir.clone();
+        let to_delete = ids.clone();
+        tokio::task::spawn_blocking(move || {
+            to_delete
+                .into_iter()
+                .try_for_each(|id| delete_mail_and_attachments(&db_path, &attachments_dir, id))
+                .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)
+        })
+        .await
+        .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)??;
+        for id in &ids {
+            let _ = self.sender.send(MailEvent::Delete(Some(*id)));
+        }
+        Ok(ids.len())
     }
 
     async fn delete_all_mails(self: Arc<Self>) -> Result<(), axum::http::StatusCode> {
