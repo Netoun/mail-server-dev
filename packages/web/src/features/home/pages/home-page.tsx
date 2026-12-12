@@ -37,6 +37,7 @@ export type ServerConfig = {
     autoRelay?: boolean;
     smtpTls?: boolean;
     smtpAuth?: boolean;
+    faultRules?: string | null;
   };
 };
 
@@ -421,6 +422,11 @@ export function Home() {
         source and attachments.
       </p>
       <Activity />
+      {data.options.faultRules && (
+        <p class={homeActivity}>
+          <span>SMTP faults</span> injected from <code>{data.options.faultRules}</code>
+        </p>
+      )}
       <SetupWindow config={data} webLogin={auth.mode != null} />
     </div>
   );

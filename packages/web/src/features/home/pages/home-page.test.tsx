@@ -43,14 +43,14 @@ const CONFIG = {
   options: { staticDir: "/app/public", relay: false, smtpTls: false, smtpAuth: true },
 };
 
-function renderHome(mails: unknown[]) {
+function renderHome(mails: unknown[], config: unknown = CONFIG) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => ({
       status: 200,
       json: async () =>
         url.startsWith("api/config")
-          ? CONFIG
+          ? config
           : url.startsWith("api/mails")
             ? mails
             : { mode: null, authenticated: true },
@@ -122,4 +122,10 @@ test("links the latest mail", async () => {
   const link = (await screen.findByRole("link", { name: "Newest" })) as HTMLAnchorElement;
   expect(link.getAttribute("href")).toBe("/mail/9");
   expect(link.parentElement?.textContent).toContain("2 mails, 1 unread");
+});
+
+test("shows the fault rules file when SMTP_FAULT_RULES is set", async () => {
+  renderHome([], { ...CONFIG, options: { ...CONFIG.options, faultRules: "/etc/faults.json" } });
+  expect(await screen.findByText("/etc/faults.json")).toBeTruthy();
+  expect(screen.getByText("SMTP faults")).toBeTruthy();
 });

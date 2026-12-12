@@ -173,7 +173,7 @@ pub fn parse_rules(text: &str) -> Result<Vec<Rule>, String> {
 }
 
 /// Case-insensitive match where `*` stands for any run of characters.
-fn wildcard_match(pattern: &str, text: &str) -> bool {
+pub(crate) fn wildcard_match(pattern: &str, text: &str) -> bool {
     let pattern: Vec<char> = pattern.to_lowercase().chars().collect();
     let text: Vec<char> = text.to_lowercase().chars().collect();
     let (mut p, mut t, mut star, mut mark) = (0, 0, None, 0);

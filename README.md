@@ -82,6 +82,25 @@ const { links, codes } = await res.json();
 await page.goto(links[0]); // or: await page.fill("#otp", codes[0]);
 ```
 
+## MCP server for coding agents
+
+`POST /mcp` speaks the Model Context Protocol (Streamable HTTP, no session) so Claude Code, Cursor
+or a Playwright agent can sign up, wait for the mail and follow the magic link or type the code by
+itself. Tools: `list_mails`, `search_mails` (`from`, `to`, `subject`), `wait_for_mail` (same
+filters, `since`, `timeout`), `get_links` (`id`) and `delete_mails` (`id` or `all`). They return
+sender, subject, links, codes and headers; the body of a mail is written by its sender, so it comes
+back only with `include_body: true`, under `body.untrusted`. With `WEB_USER`/`WEB_PASS` the
+endpoint asks for Basic credentials; it lives under `BASE_PATHNAME` and is off with `DISABLE_WEB`.
+
+```bash
+claude mcp add --transport http mail http://localhost:1080/mcp
+# with credentials: --header "Authorization: Basic $(printf 'user:pass' | base64)"
+```
+
+```json
+{ "mcpServers": { "mail": { "url": "http://localhost:1080/mcp" } } }
+```
+
 ## Configuration
 
 | Variable                         | Default       | Purpose                                                                                       |
@@ -101,6 +120,7 @@ await page.goto(links[0]); // or: await page.fill("#otp", codes[0]);
 | `OUTGOING_SECURE`                | `false`       | `true` uses TLS on connect                                                                    |
 | `AUTO_RELAY`                     | unset         | `true` relays every received mail; an address relays them all to it (needs `OUTGOING_HOST`)   |
 | `AUTO_RELAY_RULES`               | unset         | JSON file of `{"allow": pattern}` / `{"deny": pattern}` (`*` wildcard, last match wins)       |
+| `SMTP_FAULT_RULES`               | unset         | JSON file of SMTP faults per recipient (see below); unset, every recipient is accepted        |
 | `INCOMING_USER`, `INCOMING_PASS` | unset         | SMTP AUTH (PLAIN or LOGIN) required with these; unset, AUTH accepts anything                  |
 | `INCOMING_SECURE`                | `false`       | `true` serves SMTP over TLS on connect (needs the two below); STARTTLS is never offered       |
 | `INCOMING_CERT`, `INCOMING_KEY`  | unset         | PEM certificate chain and private key for `INCOMING_SECURE`; unreadable files stop startup    |
@@ -110,6 +130,23 @@ await page.goto(links[0]); // or: await page.fill("#otp", codes[0]);
 | `HTTPS_CERT`, `HTTPS_KEY`        | unset         | PEM certificate chain and private key for `HTTPS`; unreadable files stop startup              |
 | `WEB_USER`, `WEB_PASS`           | unset         | Credentials guarding the UI, API, events and attachments (not `/healthz`); unset, all open    |
 | `WEB_AUTH`                       | `session`     | `session`: login page and session cookie, API also takes Basic; `basic`: browser Basic dialog |
+
+### SMTP fault injection
+
+To test how an application handles SMTP rejections, retries and timeouts, point `SMTP_FAULT_RULES`
+at a JSON file. Each rule applies to the `RCPT TO` address (`*` wildcard, case-insensitive) and
+gives a `reply` code (400 to 599), a `delay_ms` before the answer, or both. The last rule that
+matches wins, and an address no rule matches is accepted. A rejected recipient is not stored, and
+each fault is logged at the `normal` level. An invalid file stops the server at startup, and the
+file shows in `GET /api/config` (`options.faultRules`) and on the home page.
+
+```json
+[
+  { "match": "fail@example.com", "reply": 550 },
+  { "match": "temp@*", "reply": 451 },
+  { "match": "*@slow.example.com", "delay_ms": 5000 }
+]
+```
 
 ### MailDev aliases and flags
 

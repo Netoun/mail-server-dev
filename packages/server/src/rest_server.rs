@@ -10,7 +10,7 @@ use async_stream::stream as async_stream;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::{
     Json, Router,
-    extract::{Path, Query, Request},
+    extract::{Path, Query, RawQuery, Request},
     http::{StatusCode, header},
     middleware,
     response::{Html, IntoResponse, Response},
@@ -261,9 +261,20 @@ impl RestServer {
                 "/api/mails",
                 delete({
                     let this = Arc::clone(&self);
-                    move || {
+                    move |RawQuery(raw): RawQuery, Query(pairs): Query<Vec<(String, String)>>| {
                         let this = Arc::clone(&this);
-                        async move { this.delete_all_mails().await }
+                        async move {
+                            match raw {
+                                None => this
+                                    .delete_all_mails()
+                                    .await
+                                    .map(IntoResponse::into_response),
+                                Some(_) => this
+                                    .delete_filtered_mails(ListQuery::from_pairs(pairs))
+                                    .await
+                                    .map(|count| Json(count).into_response()),
+                            }
+                        }
                     }
                 }),
             )
@@ -274,6 +285,16 @@ impl RestServer {
                     move || {
                         let this = Arc::clone(&this);
                         async move { this.mark_all_read().await }
+                    }
+                }),
+            )
+            .route(
+                "/mcp",
+                post({
+                    let this = Arc::clone(&self);
+                    move |headers: axum::http::HeaderMap, body: axum::body::Bytes| {
+                        let this = Arc::clone(&this);
+                        async move { crate::mcp::handle(&this, &headers, &body).await }
                     }
                 }),
             )
@@ -556,7 +577,7 @@ impl RestServer {
     /// Stored mails (all, or the one `id`), oldest first when `ascending`, with attachments
     /// and `cid:` references resolved. The raw message is read only when `with_raw`, the HTML
     /// body only when `with_html` (left empty otherwise).
-    async fn load_mails(
+    pub(crate) async fn load_mails(
         self: &Arc<Self>,
         id: Option<i64>,
         ascending: bool,
@@ -667,18 +688,32 @@ impl RestServer {
             }
         }
         let query = ListQuery::from_pairs(rest);
+        match self.wait_first(since, &query, timeout, false).await {
+            Some(mail) => Json(mail).into_response(),
+            None => StatusCode::NO_CONTENT.into_response(),
+        }
+    }
+
+    /// The oldest matching mail above `since`, waiting up to `timeout` seconds (capped at
+    /// `MAX_WAIT_SECS`) for one to arrive; `None` once the time is up. With `with_headers` the
+    /// mail carries its `headers` even when no filter reads them.
+    pub(crate) async fn wait_first(
+        self: &Arc<Self>,
+        since: i64,
+        query: &ListQuery,
+        timeout: u64,
+        with_headers: bool,
+    ) -> Option<Value> {
         let deadline =
             tokio::time::Instant::now() + Duration::from_secs(timeout.min(MAX_WAIT_SECS));
         let mut receiver = self.sender.subscribe();
         let mut reread = true;
         loop {
-            if reread && let Some(mail) = self.first_match_after(since, &query).await {
-                return Json(mail).into_response();
+            if reread && let Some(mail) = self.first_match_after(since, query, with_headers).await {
+                return Some(mail);
             }
             reread = match tokio::time::timeout_at(deadline, receiver.recv()).await {
-                Err(_) | Ok(Err(broadcast::error::RecvError::Closed)) => {
-                    return StatusCode::NO_CONTENT.into_response();
-                }
+                Err(_) | Ok(Err(broadcast::error::RecvError::Closed)) => return None,
                 // Missed events: any of them may be the mail, so read the database again.
                 Ok(Err(broadcast::error::RecvError::Lagged(_))) => true,
                 Ok(Ok(MailEvent::New(mail))) => mail.id > since,
@@ -688,16 +723,20 @@ impl RestServer {
     }
 
     /// The oldest stored mail above `since` that satisfies `query`, in the `/api/mails` shape.
-    async fn first_match_after(self: &Arc<Self>, since: i64, query: &ListQuery) -> Option<Value> {
-        let mails = self
-            .load_mails(None, true, query.needs_headers(), true)
-            .await;
+    async fn first_match_after(
+        self: &Arc<Self>,
+        since: i64,
+        query: &ListQuery,
+        with_headers: bool,
+    ) -> Option<Value> {
+        let headers = with_headers || query.needs_headers();
+        let mails = self.load_mails(None, true, headers, true).await;
         mails
             .into_iter()
             .filter(|(mail, _)| mail.id > since)
             .find_map(|(mail, raw)| {
                 let mut json = serde_json::to_value(&mail).unwrap();
-                if query.needs_headers() {
+                if headers {
                     json["headers"] = maildev::headers_map(&raw).into();
                 }
                 query.matches(&json).then_some(json)
@@ -784,7 +823,10 @@ impl RestServer {
         .unwrap()
     }
 
-    async fn delete_mail(self: Arc<Self>, id: i64) -> Result<(), axum::http::StatusCode> {
+    pub(crate) async fn delete_mail(
+        self: Arc<Self>,
+        id: i64,
+    ) -> Result<(), axum::http::StatusCode> {
         let db_path = self.db_path.clone();
         let attachments_dir = self.attachments_dir.clone();
         tokio::task::spawn_blocking(move || {
@@ -828,6 +870,51 @@ impl RestServer {
         .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?
     }
 
+    /// `DELETE /api/mails?<filters>`: deletes the mails `GET` with the same filters returns and
+    /// answers how many. A query without a usable filter, or with an empty value, is a `400`.
+    async fn delete_filtered_mails(
+        self: Arc<Self>,
+        query: ListQuery,
+    ) -> Result<usize, axum::http::StatusCode> {
+        if !query.has_filters() || query.has_empty_filter() {
+            return Err(axum::http::StatusCode::BAD_REQUEST);
+        }
+        let mails = self
+            .load_mails(
+                None,
+                false,
+                query.needs_headers(),
+                query.reads_field("html"),
+            )
+            .await;
+        let ids: Vec<i64> = mails
+            .iter()
+            .filter(|(mail, raw)| {
+                let mut json = serde_json::to_value(mail).unwrap();
+                if query.needs_headers() {
+                    json["headers"] = maildev::headers_map(raw).into();
+                }
+                query.matches(&json)
+            })
+            .map(|(mail, _)| mail.id)
+            .collect();
+        let db_path = self.db_path.clone();
+        let attachments_dir = self.attachments_dir.clone();
+        let to_delete = ids.clone();
+        tokio::task::spawn_blocking(move || {
+            to_delete
+                .into_iter()
+                .try_for_each(|id| delete_mail_and_attachments(&db_path, &attachments_dir, id))
+                .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)
+        })
+        .await
+        .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)??;
+        for id in &ids {
+            let _ = self.sender.send(MailEvent::Delete(Some(*id)));
+        }
+        Ok(ids.len())
+    }
+
     async fn get_checks(
         self: Arc<Self>,
         id: i64,
@@ -845,7 +932,7 @@ impl RestServer {
         .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?
     }
 
-    async fn delete_all_mails(self: Arc<Self>) -> Result<(), axum::http::StatusCode> {
+    pub(crate) async fn delete_all_mails(self: Arc<Self>) -> Result<(), axum::http::StatusCode> {
         let db_path = self.db_path.clone();
         let attachments_dir = self.attachments_dir.clone();
         tokio::task::spawn_blocking(move || {
@@ -1195,6 +1282,7 @@ async fn config(relay: bool) -> impl IntoResponse {
             "autoRelay": relay && auto_relay,
             "smtpTls": on("INCOMING_SECURE"),
             "smtpAuth": crate::smtp_server::Credentials::from_env().is_some(),
+            "faultRules": crate::faults::FaultRules::path_from_env(),
         },
     }))
 }

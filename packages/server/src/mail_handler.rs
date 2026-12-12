@@ -1,3 +1,4 @@
+use crate::faults::FaultRules;
 use crate::log::Logger;
 use crate::models::{Attachment, MailEvent, Recipient, StoredMail, rewrite_cid_references};
 use crate::relay::{AutoRelay, OutgoingConfig};
@@ -18,6 +19,7 @@ pub struct MailinHandler {
     sender: broadcast::Sender<MailEvent>,
     logger: Logger,
     auto_relay: Option<(AutoRelay, OutgoingConfig, tokio::runtime::Handle)>,
+    fault_rules: Option<FaultRules>,
 }
 
 impl MailinHandler {
@@ -30,7 +32,14 @@ impl MailinHandler {
             sender,
             logger: Logger::global().clone(),
             auto_relay: None,
+            fault_rules: None,
         }
+    }
+
+    /// Delays or rejects recipients as `rules` say.
+    pub fn with_fault_rules(mut self, rules: FaultRules) -> Self {
+        self.fault_rules = Some(rules);
+        self
     }
 
     /// Relays every stored mail through `outgoing`, on the runtime of the caller.
@@ -256,6 +265,30 @@ impl MailinHandler {
 }
 
 impl Handler for MailinHandler {
+    /// Applies the fault rules: waits (this runs on the connection's own thread), then answers
+    /// with the rule's error code. A rejected recipient never reaches `data_start`.
+    fn rcpt(&mut self, to: &str) -> Response {
+        let Some(rules) = &self.fault_rules else {
+            return OK;
+        };
+        let fault = rules.fault_for(to);
+        if !fault.delay.is_zero() {
+            self.logger.info(format!(
+                "Fault rule: delaying RCPT TO {to} by {} ms",
+                fault.delay.as_millis()
+            ));
+            std::thread::sleep(fault.delay);
+        }
+        match fault.reply {
+            Some(code) => {
+                self.logger
+                    .info(format!("Fault rule: rejecting RCPT TO {to} with {code}"));
+                Response::custom(code, "Rejected by SMTP_FAULT_RULES".to_string())
+            }
+            None => OK,
+        }
+    }
+
     fn data_start(&mut self, _domain: &str, _from: &str, _is8bit: bool, to: &[String]) -> Response {
         self.buffer.clear();
         self.envelope_to = to.to_vec();

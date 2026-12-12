@@ -1,3 +1,4 @@
+use crate::faults::FaultRules;
 use crate::mail_handler::MailinHandler;
 use crate::models::MailEvent;
 use crate::relay::{AutoRelay, OutgoingConfig};
@@ -98,6 +99,7 @@ pub struct SmtpServer {
     attachments_dir: PathBuf,
     sender: broadcast::Sender<MailEvent>,
     auto_relay: Option<(AutoRelay, OutgoingConfig)>,
+    fault_rules: Option<FaultRules>,
 }
 
 impl SmtpServer {
@@ -111,7 +113,13 @@ impl SmtpServer {
             attachments_dir,
             sender,
             auto_relay: None,
+            fault_rules: None,
         }
+    }
+
+    pub fn with_fault_rules(mut self, rules: FaultRules) -> Self {
+        self.fault_rules = Some(rules);
+        self
     }
 
     pub fn with_auto_relay(mut self, auto_relay: AutoRelay, outgoing: OutgoingConfig) -> Self {
@@ -124,6 +132,7 @@ impl SmtpServer {
         let attachments_dir = self.attachments_dir.clone();
         let sender = self.sender.clone();
         let auto_relay = self.auto_relay.clone();
+        let fault_rules = self.fault_rules.clone();
         let runtime = tokio::runtime::Handle::current();
         let tls = tls_from_env().unwrap_or_else(|message| {
             crate::log::Logger::global().error(message);
@@ -140,6 +149,10 @@ impl SmtpServer {
             ));
             let mut handler =
                 MailinHandler::new(db_path, sender).with_attachments_dir(attachments_dir);
+            if let Some(rules) = fault_rules {
+                logger.info("SMTP fault rules enabled");
+                handler = handler.with_fault_rules(rules);
+            }
             if let Some((auto_relay, outgoing)) = auto_relay {
                 logger.info("Auto-relay enabled");
                 let _guard = runtime.enter();
@@ -511,6 +524,53 @@ mod tests {
                 .starts_with("250")
         );
         assert_eq!(stored(&db_path), 1);
+    }
+
+    #[test]
+    fn fault_rules_reject_or_delay_a_recipient() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("mails.db").to_string_lossy().to_string();
+        init_db(&db_path).unwrap();
+        let (sender, _) = broadcast::channel(4);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let rules = crate::faults::parse_fault_rules(
+            r#"[{"match": "fail@example.com", "reply": 550},
+                {"match": "*@slow.example.com", "delay_ms": 400}]"#,
+        )
+        .unwrap();
+        let handler = MailinHandler::new(db_path.clone(), sender).with_fault_rules(rules);
+        std::thread::spawn(move || serve(listener, handler, None, None, vec![]));
+
+        let mut client = Client::connect(addr);
+        client.send("EHLO client.example.com");
+        client.send("MAIL FROM:<a@example.com>");
+        assert!(client.send("RCPT TO:<fail@example.com>").starts_with("550"));
+        // Nothing accepted: the message cannot be sent, and nothing is stored.
+        assert!(!client.send("DATA").starts_with("354"));
+        assert_eq!(stored(&db_path), 0);
+
+        // No rule: stored as usual.
+        assert!(client.send("RCPT TO:<ok@example.com>").starts_with("250"));
+        assert!(client.send("DATA").starts_with("354"));
+        assert!(
+            client
+                .send("Subject: hi\r\n\r\nbody\r\n.")
+                .starts_with("250")
+        );
+        assert_eq!(stored(&db_path), 1);
+
+        // Delayed: the reply comes late, but it is an acceptance.
+        let mut client = Client::connect(addr);
+        client.send("EHLO client.example.com");
+        client.send("MAIL FROM:<a@example.com>");
+        let start = std::time::Instant::now();
+        assert!(
+            client
+                .send("RCPT TO:<x@slow.example.com>")
+                .starts_with("250")
+        );
+        assert!(start.elapsed() >= std::time::Duration::from_millis(400));
     }
 
     #[test]
