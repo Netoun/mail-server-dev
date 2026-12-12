@@ -40,3 +40,10 @@ export type Mail = {
 export type MailSummary = Omit<Mail, "html">;
 
 export type MailList = MailSummary[];
+
+export type MailCheck = {
+  id: string;
+  niveau: "error" | "warning" | "info";
+  message: string;
+  détail: string;
+};

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 
-import type { MailHeader } from "../../../types/mail.type";
+import type { MailCheck, MailHeader } from "../../../types/mail.type";
+import { MailChecks } from "./mail-checks";
 import { MailHeaders } from "./mail-headers";
 
 import {
@@ -15,7 +16,7 @@ import {
   widthSelect,
 } from "./mail-body.css";
 import { DownloadIcon } from "../../../lib/icons";
-import { btnOutline, segment, segmented } from "../../../lib/ui.css";
+import { btnOutline, segment, segmentCount, segmented } from "../../../lib/ui.css";
 
 export type MailSource = { id: number; text: string; size: number };
 
@@ -27,9 +28,11 @@ type MailBodyProps = {
   source?: MailSource;
   /** Undefined while the headers are loading. */
   headers?: MailHeader[];
+  /** Undefined while the checks are loading. */
+  checks?: MailCheck[];
 };
 
-type View = "html" | "text" | "source" | "headers";
+type View = "html" | "text" | "source" | "headers" | "checks";
 
 const WIDTHS = ["100%", "1440", "1024", "768", "425", "375", "320"];
 
@@ -39,7 +42,7 @@ export const rewriteDeviceWidth = (html: string) =>
 
 // Mail HTML is untrusted, so it renders in a sandboxed iframe: no script runs and links open in
 // a new tab. allow-same-origin without allow-scripts only lets the inbox read the content height.
-export const MailBody = ({ mailId, html, text, source, headers }: MailBodyProps) => {
+export const MailBody = ({ mailId, html, text, source, headers, checks }: MailBodyProps) => {
   const frame = useRef<HTMLIFrameElement>(null);
   const [chosen, setChosen] = useState<View>("html");
   const [width, setWidth] = useState("100%");
@@ -47,7 +50,7 @@ export const MailBody = ({ mailId, html, text, source, headers }: MailBodyProps)
   // The chosen view falls back to the part the mail has: HTML first, then text. It is kept from
   // one mail to the next, like the preview width.
   const view: View =
-    chosen === "headers" || chosen === "source"
+    chosen === "headers" || chosen === "source" || chosen === "checks"
       ? chosen
       : chosen === "html" && html
         ? "html"
@@ -113,6 +116,15 @@ export const MailBody = ({ mailId, html, text, source, headers }: MailBodyProps)
           >
             Headers
           </button>
+          <button
+            type="button"
+            class={segment}
+            aria-pressed={view === "checks"}
+            onClick={() => setChosen("checks")}
+          >
+            Checks{" "}
+            {checks && checks.length > 0 && <small class={segmentCount}>{checks.length}</small>}
+          </button>
         </div>
         <span class={toolbarSpacer} />
         {view === "html" && (
@@ -134,7 +146,9 @@ export const MailBody = ({ mailId, html, text, source, headers }: MailBodyProps)
           Download .eml
         </a>
       </div>
-      {view === "headers" ? (
+      {view === "checks" ? (
+        <div class={panel}>{checks ? <MailChecks checks={checks} /> : <p>Loading…</p>}</div>
+      ) : view === "headers" ? (
         <div class={panel}>{headers ? <MailHeaders headers={headers} /> : <p>Loading…</p>}</div>
       ) : view === "source" ? (
         source ? (

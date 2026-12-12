@@ -59,6 +59,29 @@ From another container in the same Compose project, the SMTP host is `mail`, por
 > tests that answer the Basic challenge (Playwright `httpCredentials`, Cypress `auth`) need
 > `WEB_AUTH=basic`, or Playwright's `send: "always"`.
 
+## Waiting for a mail in tests
+
+`GET /api/mails/wait` holds the request until a mail matches, so an end-to-end test needs no
+`sleep` and no polling. It takes the filters of `/api/mails` (`subject=`, `to.address=`,
+`headers.x-tag=`), `since=<id>` (only mails with a greater id; default: any) and `timeout=<s>`
+(default 30, at most 60). It answers `200` with the mail, or `204` with no body when the timeout
+passes. Every mail JSON also has `links` (the `http(s)` URLs of the HTML and the text, without
+duplicates) and `codes` (runs of 4 to 8 digits standing alone in the text, a heuristic: a year
+counts, `12:30` or `abc1234` do not). `GET /api/mails/:id/links` returns the links alone.
+
+```ts
+// Playwright: read the last id first so only the mail sent by the test counts
+const mails = await (await request.get("http://localhost:1080/api/mails?summary=true")).json();
+const since = Math.max(0, ...mails.map((m) => m.id));
+await page.getByRole("button", { name: "Send magic link" }).click();
+const res = await request.get(
+  `http://localhost:1080/api/mails/wait?to.address=bob@example.com&since=${since}&timeout=30`,
+);
+expect(res.status()).toBe(200);
+const { links, codes } = await res.json();
+await page.goto(links[0]); // or: await page.fill("#otp", codes[0]);
+```
+
 ## Configuration
 
 | Variable                         | Default       | Purpose                                                                                       |

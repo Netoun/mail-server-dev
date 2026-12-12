@@ -1,7 +1,7 @@
 import { basePath } from "../../../lib/base-path";
 import { formatRecipients } from "../../../utils/recipients";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Mail, MailHeader, MailList } from "../../../types/mail.type";
+import { Mail, MailCheck, MailHeader, MailList } from "../../../types/mail.type";
 import {
   detailsPage,
   detailsHead,
@@ -38,6 +38,7 @@ const fetchJson = async <T,>(url: string): Promise<T> => {
 const retry = (count: number, error: Error) => !(error instanceof NotFoundError) && count < 3;
 
 type Headers = { id: number; list: MailHeader[] };
+type Checks = { id: number; list: MailCheck[] };
 
 export const MailDetails = ({ id }: MailDetailsProps) => {
   const queryClient = useQueryClient();
@@ -92,6 +93,16 @@ export const MailDetails = ({ id }: MailDetailsProps) => {
     placeholderData: keepPreviousData,
   });
 
+  const { data: checks } = useQuery<Checks>({
+    queryKey: ["mail", id, "checks"],
+    queryFn: async () => ({
+      id: Number(id),
+      list: await fetchJson<MailCheck[]>(`api/mails/${id}/checks`),
+    }),
+    retry,
+    placeholderData: keepPreviousData,
+  });
+
   // Actions use the mail on screen, which is the previous one while the next one loads.
   const deleteMail = useMutation({
     mutationFn: (mailId: number) =>
@@ -118,6 +129,7 @@ export const MailDetails = ({ id }: MailDetailsProps) => {
   const received = formatReceived(new Date(data.date));
   const mailSource = source?.id === data.id ? source : undefined;
   const mailHeaders = headers?.id === data.id ? headers.list : undefined;
+  const mailChecks = checks?.id === data.id ? checks.list : undefined;
 
   return (
     <article ref={page} class={detailsPage}>
@@ -174,6 +186,7 @@ export const MailDetails = ({ id }: MailDetailsProps) => {
         text={data.text}
         source={mailSource}
         headers={mailHeaders}
+        checks={mailChecks}
       />
       <Attachments attachments={data.attachments} />
     </article>

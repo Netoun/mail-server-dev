@@ -95,6 +95,12 @@ export const segment = style({
   },
 });
 
+/** A number on a segment that tells something, like the issues the checks found. */
+export const segmentCount = style({
+  font: `400 12px/1 ${vars.font.mono}`,
+  color: vars.color.ink2,
+});
+
 export const pill = style({
   display: "inline-flex",
   alignItems: "center",

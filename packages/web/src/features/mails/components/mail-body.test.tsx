@@ -6,6 +6,13 @@ import { MailBody, rewriteDeviceWidth } from "./mail-body";
 
 // Class names are irrelevant here, and vanilla-extract output is not built in the test run.
 vi.mock("./mail-headers.css", () => ({ headerKey: "", headersTable: "", headerValue: "" }));
+vi.mock("./mail-checks.css", () => ({
+  checkDetail: "",
+  checkItem: "",
+  checkLevel: "",
+  checkLevelError: "",
+  checksList: "",
+}));
 vi.mock("./mail-body.css", () => ({
   frameScroller: "",
   frameStage: "",
@@ -132,4 +139,21 @@ test("Headers is one more view in the same switch", () => {
   expect(frame()).toBeNull();
   expect(screen.getByText("Subject")).toBeTruthy();
   expect(screen.queryByLabelText("Preview width")).toBeNull();
+});
+
+test("the Checks view lists the checks and counts them on its button", () => {
+  render(
+    <MailBody
+      mailId={7}
+      html="<p>Hi</p>"
+      text="Hi"
+      checks={[{ id: "date-missing", niveau: "warning", message: "No Date", détail: "" }]}
+    />,
+  );
+
+  const button = screen.getByText("Checks").closest("button") as HTMLButtonElement;
+  expect(button.textContent).toContain("1");
+  fireEvent.click(button);
+  expect(screen.getByText("No Date")).toBeTruthy();
+  expect(frame()).toBeNull();
 });

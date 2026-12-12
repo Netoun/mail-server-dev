@@ -86,8 +86,11 @@ fn maildev_flags_set_the_ports() {
 #[test]
 fn own_variable_beats_maildev_alias() {
     let dir = tempfile::tempdir().unwrap();
-    let (own, alias) = free_ports();
-    let (_, web) = free_ports();
+    // Held for the whole test: a server started by a parallel test cannot take the alias port, and
+    // this server could only open SMTP on `own` if it ignored the alias.
+    let alias_guard = TcpListener::bind("127.0.0.1:0").unwrap();
+    let alias = alias_guard.local_addr().unwrap().port();
+    let (own, web) = free_ports();
     let _s = start(
         dir.path(),
         &[],
@@ -97,9 +100,9 @@ fn own_variable_beats_maildev_alias() {
             ("API_PORT", web.to_string()),
         ],
     );
-    assert!(wait_until_open(own), "SMTP_PORT {own} never opened");
     assert!(
-        TcpStream::connect(("127.0.0.1", alias)).is_err(),
-        "MAILDEV_SMTP_PORT {alias} was used over SMTP_PORT"
+        wait_until_open(own),
+        "SMTP_PORT {own} never opened: MAILDEV_SMTP_PORT {alias} was used over it"
     );
+    drop(alias_guard);
 }
