@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-16
+
 ### Added
 
 - The home page has a setup window, `.env` first, then Compose, a test mail sent with curl, and
@@ -207,7 +209,8 @@ All notable changes to this project are documented here. The format follows
 - Attachments stored on disk and served by the API.
 - Multi-arch Docker image (`linux/amd64`, `linux/arm64`).
 
-[Unreleased]: https://github.com/Netoun/mail-server-dev/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/Netoun/mail-server-dev/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/Netoun/mail-server-dev/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/Netoun/mail-server-dev/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Netoun/mail-server-dev/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Netoun/mail-server-dev/compare/v0.3.1...v0.4.0
