@@ -15,20 +15,6 @@ All notable changes to this project are documented here. The format follows
   Compose warns when the inbox is open to the network without a login. The page also shows how
   many mails came in, with a link to the latest. `GET /api/config` now reports `smtpTls`,
   `smtpAuth` and `autoRelay`.
-- A Checks tab and `GET /api/mails/:id/checks`: static checks of a mail (links to localhost or private
-  addresses, HTML over 102 KB, missing `List-Unsubscribe`, text part, `Message-ID` or `Date`, `img`
-  without `alt`, `<html>` without `lang`, `cid:` without attachment). No network call.
-- An MCP server on `POST /mcp` (Streamable HTTP, stateless) for coding agents: `list_mails`,
-  `search_mails`, `wait_for_mail`, `get_links` and `delete_mails`. It returns structured data (sender,
-  subject, links, codes, headers); the raw body only with `include_body`, flagged as untrusted. It
-  follows `WEB_USER`/`WEB_PASS` and `BASE_PATHNAME`, and is absent with `DISABLE_WEB`.
-- `GET /api/mails/wait?<filters>&since=<id>&timeout=<s>` answers as soon as a matching mail
-  arrives (200 and the mail, or 204 after the timeout, 60 s at most), so tests stop polling.
-  Mails also carry `links[]` and `codes[]` (one-time code candidates), and
-  `GET /api/mails/:id/links` lists the URLs of a mail.
-- SMTP fault injection: `SMTP_FAULT_RULES` points to a JSON file of `{"match", "reply", "delay_ms"}` rules applied to each `RCPT TO` (`*` wildcard, last match wins) to answer with an error code and/or after a delay. A rejected recipient is not stored. The file shows in `GET /api/config` and on the home page; an invalid file stops startup.
-- `DELETE /api/mails?<filters>` deletes the mails `GET /api/mails?<filters>` returns (attachments included), answers how many and broadcasts a `delete` event per mail; a query without a filter or with an empty value is a `400`, and `DELETE /api/mails` alone still deletes everything.
-- A `prefers-color-scheme: dark` toggle on the HTML view forces the mail's dark rules on and its light rules off, so a dark template can be checked; a mail without them looks the same in both positions.
 
 ### Changed
 
@@ -49,6 +35,25 @@ All notable changes to this project are documented here. The format follows
 - The mail list no longer shows "No mail yet." for a frame before its mails on load.
 - The header's green dot follows the event stream: it turns grey with "Offline" when the connection
   to the server is lost, and the list reloads once it is back.
+
+## [0.6.0] - 2026-12-16
+
+### Added
+
+- A Checks tab and `GET /api/mails/:id/checks`: static checks of a mail (links to localhost or private
+  addresses, HTML over 102 KB, missing `List-Unsubscribe`, text part, `Message-ID` or `Date`, `img`
+  without `alt`, `<html>` without `lang`, `cid:` without attachment). No network call.
+- An MCP server on `POST /mcp` (Streamable HTTP, stateless) for coding agents: `list_mails`,
+  `search_mails`, `wait_for_mail`, `get_links` and `delete_mails`. It returns structured data (sender,
+  subject, links, codes, headers); the raw body only with `include_body`, flagged as untrusted. It
+  follows `WEB_USER`/`WEB_PASS` and `BASE_PATHNAME`, and is absent with `DISABLE_WEB`.
+- `GET /api/mails/wait?<filters>&since=<id>&timeout=<s>` answers as soon as a matching mail
+  arrives (200 and the mail, or 204 after the timeout, 60 s at most), so tests stop polling.
+  Mails also carry `links[]` and `codes[]` (one-time code candidates), and
+  `GET /api/mails/:id/links` lists the URLs of a mail.
+- SMTP fault injection: `SMTP_FAULT_RULES` points to a JSON file of `{"match", "reply", "delay_ms"}` rules applied to each `RCPT TO` (`*` wildcard, last match wins) to answer with an error code and/or after a delay. A rejected recipient is not stored. The file shows in `GET /api/config` and on the home page; an invalid file stops startup.
+- `DELETE /api/mails?<filters>` deletes the mails `GET /api/mails?<filters>` returns (attachments included), answers how many and broadcasts a `delete` event per mail; a query without a filter or with an empty value is a `400`, and `DELETE /api/mails` alone still deletes everything.
+- A `prefers-color-scheme: dark` toggle on the HTML view forces the mail's dark rules on and its light rules off, so a dark template can be checked; a mail without them looks the same in both positions.
 
 ## [0.5.0] - 2026-12-10
 
@@ -200,7 +205,8 @@ All notable changes to this project are documented here. The format follows
 - Attachments stored on disk and served by the API.
 - Multi-arch Docker image (`linux/amd64`, `linux/arm64`).
 
-[Unreleased]: https://github.com/Netoun/mail-server-dev/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/Netoun/mail-server-dev/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/Netoun/mail-server-dev/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Netoun/mail-server-dev/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Netoun/mail-server-dev/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/Netoun/mail-server-dev/compare/v0.3.0...v0.3.1
