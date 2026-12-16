@@ -12,7 +12,6 @@ import {
 import { btnGhost, iconBtn } from "../../lib/ui.css";
 import { CloseIcon, SearchIcon } from "../../lib/icons";
 import { MailsList } from "../mails/components/mails-list";
-import { MailList } from "../../types/mail.type";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { filterMails } from "../../utils/filter-mails";
@@ -21,17 +20,15 @@ import { useLocation } from "preact-iso";
 import { onNewMail } from "../../lib/new-mail";
 import { useSettingsStore } from "../../lib/settings-store";
 import { useSidebarStore } from "../../lib/sidebar-store";
-import { apiFetch, authQueryKey } from "../../lib/api";
+import { useLiveStore } from "../../lib/live-store";
+import { apiFetch, authQueryKey, mailsQuery } from "../../lib/api";
 
 export function Sidebar() {
   const queryClient = useQueryClient();
   const location = useLocation();
   const locationRef = useRef(location);
   locationRef.current = location;
-  const { data, isLoading, error } = useQuery<MailList>({
-    queryKey: ["mails"],
-    queryFn: () => apiFetch("api/mails?summary=true").then((res) => res.json()),
-  });
+  const { data, isLoading, error } = useQuery(mailsQuery);
 
   const deleteAll = useMutation({
     mutationFn: () => apiFetch("api/mails", { method: "DELETE" }),
@@ -66,8 +63,14 @@ export function Sidebar() {
       refresh();
       queryClient.invalidateQueries({ queryKey: ["mail"] });
     });
+    // After a lost connection (server restart), reload the list: mail may have come in meanwhile.
+    es.addEventListener("open", () => {
+      if (!useLiveStore.getState().live) refresh();
+      useLiveStore.setState({ live: true });
+    });
     // A 401 closes the stream for good (session ended): re-check whether to show the login page.
     es.addEventListener("error", () => {
+      useLiveStore.setState({ live: false });
       if (es.readyState === EventSource.CLOSED)
         void queryClient.invalidateQueries({ queryKey: authQueryKey });
     });
@@ -88,12 +91,7 @@ export function Sidebar() {
   return (
     <>
       <div class={sidebarOverlay} data-open={isOpen} onClick={closeSidebar} />
-      <aside
-        class={sidebarStyles}
-        data-open={isOpen}
-        aria-label="Inbox"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <aside class={sidebarStyles} data-open={isOpen} aria-label="Inbox">
         <div class={sidebarSearchRow}>
           <label class={sidebarSearch} style={{ flex: 1 }}>
             <SearchIcon />

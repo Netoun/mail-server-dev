@@ -13,6 +13,8 @@ export const mailLink = style({
   rowGap: 2,
   padding: `${vars.space.s3} ${vars.space.s3} ${vars.space.s3} ${vars.space.s2}`,
   borderRadius: vars.radius,
+  // Every row sits on a light tint, read or not, so the list reads as rows rather than loose text.
+  background: `color-mix(in oklab, ${vars.color.surface2} 55%, transparent)`,
   color: vars.color.ink,
   textDecoration: "none",
   outline: "none",

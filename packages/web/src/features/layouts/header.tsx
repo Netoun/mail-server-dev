@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useThemeStore } from "../../lib/theme-store";
 import { useSettingsStore } from "../../lib/settings-store";
 import { useSidebarStore } from "../../lib/sidebar-store";
+import { useLiveStore } from "../../lib/live-store";
 import { basePath } from "../../lib/base-path";
 import { BellIcon, Mark, MenuIcon, OpenIcon, SignOutIcon } from "../../lib/icons";
 import { btnGhost, iconBtn, liveDot, pill } from "../../lib/ui.css";
@@ -32,6 +33,7 @@ export function Header() {
   const { theme, setTheme, resolvedTheme } = useThemeStore();
   const { notifications, openNewMail, setNotifications, setOpenNewMail } = useSettingsStore();
   const toggleSidebar = useSidebarStore((s) => s.toggleSidebar);
+  const live = useLiveStore((s) => s.live);
   const { data: config } = useQuery<ServerConfig>({
     queryKey: ["config"],
     queryFn: () => apiFetch("api/config").then((res) => res.json()),
@@ -54,10 +56,25 @@ export function Header() {
         </span>
       </a>
       {config && (
-        <span class={pill} title={`SMTP server listening on port ${config.smtpPort}`}>
+        <span
+          class={pill}
+          data-live={live}
+          role="status"
+          title={
+            live
+              ? `SMTP server listening on port ${config.smtpPort}`
+              : "Connection to the server lost, reconnecting: new mail shows up once it is back"
+          }
+        >
           <i class={liveDot} />
-          <span class={statusLabel}>Listening on</span>
-          <span class={statusPort}>:{config.smtpPort}</span>
+          {live ? (
+            <>
+              <span class={statusLabel}>Listening on</span>
+              <span class={statusPort}>:{config.smtpPort}</span>
+            </>
+          ) : (
+            <span>Offline</span>
+          )}
         </span>
       )}
       <div class={headerRight}>

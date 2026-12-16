@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 
 import { MailBody, rewriteColorScheme, rewriteDeviceWidth } from "./mail-body";
@@ -32,10 +32,13 @@ afterEach(() => {
   usePreviewStore.setState({ width: "100%", dark: false });
 });
 
-const frame = () => document.querySelector("iframe");
+// The newest frame: while a mail loads, the previous one is still on screen before it.
+const frame = () => [...document.querySelectorAll("iframe")].at(-1) ?? null;
+const shownMail = () =>
+  document.querySelector('iframe:not([data-loading="true"])')?.getAttribute("srcdoc");
 
 test("a mail with HTML and text offers both views and switches between them", () => {
-  render(<MailBody html="<p>Hello</p>" text="Plain hello" />);
+  render(<MailBody mailId={7} html="<p>Hello</p>" text="Plain hello" />);
 
   expect(frame()).not.toBeNull();
   expect((screen.getByText("HTML") as HTMLButtonElement).disabled).toBe(false);
@@ -49,8 +52,48 @@ test("a mail with HTML and text offers both views and switches between them", ()
   expect(frame()).not.toBeNull();
 });
 
+test("the previous mail stays on screen until the next one has loaded", () => {
+  const { rerender } = render(<MailBody mailId={7} html="<p>First</p>" text="" />);
+  fireEvent.load(frame()!);
+  const first = frame();
+
+  rerender(<MailBody mailId={8} html="<p>Second</p>" text="" />);
+  expect(shownMail()).toContain("First");
+  expect(document.querySelector("iframe")).toBe(first);
+
+  fireEvent.load(frame()!);
+  expect(shownMail()).toContain("Second");
+  expect(document.querySelectorAll("iframe")).toHaveLength(1);
+});
+
+test("coming back to the HTML view never shows the mail that was there before", () => {
+  const { rerender } = render(<MailBody mailId={7} html="<p>First</p>" text="First" />);
+  fireEvent.load(frame()!);
+  fireEvent.click(screen.getByText("Text"));
+  rerender(<MailBody mailId={8} html="<p>Second</p>" text="Second" />);
+
+  fireEvent.click(screen.getByText("HTML"));
+  expect(shownMail()).toBeUndefined();
+  fireEvent.load(frame()!);
+  expect(shownMail()).toContain("Second");
+});
+
+test("a mail whose images never load still shows", () => {
+  vi.useFakeTimers();
+  try {
+    render(<MailBody mailId={7} html="<p>Slow</p>" text="" />);
+    expect(shownMail()).toBeUndefined();
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(shownMail()).toContain("Slow");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("the HTML button is disabled when the mail has no HTML, and the text shows", () => {
-  render(<MailBody html="" text="Only text" />);
+  render(<MailBody mailId={7} html="" text="Only text" />);
 
   expect((screen.getByText("HTML") as HTMLButtonElement).disabled).toBe(true);
   expect(frame()).toBeNull();
@@ -58,35 +101,39 @@ test("the HTML button is disabled when the mail has no HTML, and the text shows"
 });
 
 test("the Text button is disabled when the mail has no text, and the HTML shows", () => {
-  render(<MailBody html="<p>Only html</p>" text="" />);
+  render(<MailBody mailId={7} html="<p>Only html</p>" text="" />);
 
   expect((screen.getByText("Text") as HTMLButtonElement).disabled).toBe(true);
   expect(frame()).not.toBeNull();
 });
 
-test("the Source view shows the raw message and its size, and the .eml downloads", () => {
+test("the Source view shows the raw message, and the .eml downloads", () => {
   render(
     <MailBody
+      mailId={7}
       html="<p>Hi</p>"
       text="Hi"
       source={{ id: 7, text: "Subject: Hi\r\n\r\nHi", size: 2048 }}
     />,
   );
 
-  fireEvent.click(screen.getByRole("button", { name: "Source 2.0 KB" }));
+  fireEvent.click(screen.getByRole("button", { name: "Source" }));
   expect(frame()).toBeNull();
   expect(document.querySelector("pre")?.textContent).toBe("Subject: Hi\r\n\r\nHi");
   const link = screen.getByRole("link", { name: "Download .eml" }) as HTMLAnchorElement;
   expect(link.getAttribute("href")).toBe("api/mails/7/download");
 });
 
-test("without a source there is no Source tab", () => {
-  render(<MailBody html="<p>Hi</p>" text="Hi" />);
-  expect(screen.queryByRole("button", { name: /Source/ })).toBeNull();
+test("while the source loads, its view says so and the .eml link is already there", () => {
+  render(<MailBody mailId={7} html="<p>Hi</p>" text="Hi" />);
+  fireEvent.click(screen.getByRole("button", { name: "Source" }));
+  expect(screen.getByText("Loading…")).toBeTruthy();
+  const link = screen.getByRole("link", { name: "Download .eml" }) as HTMLAnchorElement;
+  expect(link.getAttribute("href")).toBe("api/mails/7/download");
 });
 
 test("the width selector offers the fixed widths and defaults to 100%", () => {
-  render(<MailBody html="<p>Hi</p>" text="Hi" />);
+  render(<MailBody mailId={7} html="<p>Hi</p>" text="Hi" />);
 
   const select = screen.getByLabelText("Preview width") as HTMLSelectElement;
   expect([...select.options].map((option) => option.value)).toEqual([
@@ -114,7 +161,7 @@ test("the width selector offers the fixed widths and defaults to 100%", () => {
 });
 
 test("the width selector is hidden outside the HTML view", () => {
-  render(<MailBody html="<p>Hi</p>" text="Hi" />);
+  render(<MailBody mailId={7} html="<p>Hi</p>" text="Hi" />);
   fireEvent.click(screen.getByText("Text"));
   expect(screen.queryByLabelText("Preview width")).toBeNull();
 });
@@ -149,7 +196,7 @@ test("dark mode forces the mail's prefers-color-scheme rules on, and its light r
 
 test("the dark toggle rewrites the srcdoc of a mail with dark rules", () => {
   const html = "<style>@media (prefers-color-scheme: dark) { body { background: #000 } }</style>";
-  render(<MailBody html={html} text="Hi" />);
+  render(<MailBody mailId={7} html={html} text="Hi" />);
 
   const toggle = screen.getByRole("button", { name: "prefers-color-scheme: dark" });
   expect(toggle.getAttribute("aria-pressed")).toBe("false");
@@ -166,7 +213,7 @@ test("the dark toggle rewrites the srcdoc of a mail with dark rules", () => {
 });
 
 test("the dark toggle leaves a mail without dark rules identical", () => {
-  render(<MailBody html="<p>Bright</p>" text="Bright" />);
+  render(<MailBody mailId={7} html="<p>Bright</p>" text="Bright" />);
 
   const before = frame()?.getAttribute("srcdoc");
   fireEvent.click(screen.getByRole("button", { name: "prefers-color-scheme: dark" }));
@@ -175,7 +222,7 @@ test("the dark toggle leaves a mail without dark rules identical", () => {
 });
 
 test("the frame never allows scripts, in light or dark mode", () => {
-  render(<MailBody html="<p>Hi</p>" text="Hi" />);
+  render(<MailBody mailId={7} html="<p>Hi</p>" text="Hi" />);
   expect(frame()?.getAttribute("sandbox")).not.toContain("allow-scripts");
 
   fireEvent.click(screen.getByRole("button", { name: "prefers-color-scheme: dark" }));
@@ -183,10 +230,10 @@ test("the frame never allows scripts, in light or dark mode", () => {
 });
 
 test("the dark choice is kept when another mail renders", () => {
-  const { rerender } = render(<MailBody html="<p>First</p>" text="First" />);
+  const { rerender } = render(<MailBody mailId={7} html="<p>First</p>" text="First" />);
   fireEvent.click(screen.getByRole("button", { name: "prefers-color-scheme: dark" }));
 
-  rerender(<MailBody html="<p>Second</p>" text="Second" />);
+  rerender(<MailBody mailId={7} html="<p>Second</p>" text="Second" />);
 
   expect(
     screen.getByRole("button", { name: "prefers-color-scheme: dark" }).getAttribute("aria-pressed"),
@@ -194,11 +241,11 @@ test("the dark choice is kept when another mail renders", () => {
 });
 
 test("the dark choice survives the page unmounting while the next mail loads", () => {
-  render(<MailBody html="<p>First</p>" text="First" />);
+  render(<MailBody mailId={7} html="<p>First</p>" text="First" />);
   fireEvent.click(screen.getByRole("button", { name: "prefers-color-scheme: dark" }));
   cleanup();
 
-  render(<MailBody html="<p>Second</p>" text="Second" />);
+  render(<MailBody mailId={7} html="<p>Second</p>" text="Second" />);
 
   expect(
     screen.getByRole("button", { name: "prefers-color-scheme: dark" }).getAttribute("aria-pressed"),
@@ -206,19 +253,21 @@ test("the dark choice survives the page unmounting while the next mail loads", (
 });
 
 test("the width choice survives the page unmounting while the next mail loads", () => {
-  render(<MailBody html="<p>First</p>" text="First" />);
+  render(<MailBody mailId={7} html="<p>First</p>" text="First" />);
   fireEvent.change(screen.getByLabelText("Preview width"), { target: { value: "375" } });
   cleanup();
 
-  render(<MailBody html="<p>Second</p>" text="Second" />);
+  render(<MailBody mailId={7} html="<p>Second</p>" text="Second" />);
 
   expect(frame()?.style.width).toBe("375px");
 });
 
-test("Headers is one more view in the same switch, with its count", () => {
-  render(<MailBody html="<p>Hi</p>" text="Hi" headers={[{ key: "Subject", value: "Hi" }]} />);
+test("Headers is one more view in the same switch", () => {
+  render(
+    <MailBody mailId={7} html="<p>Hi</p>" text="Hi" headers={[{ key: "Subject", value: "Hi" }]} />,
+  );
 
-  fireEvent.click(screen.getByRole("button", { name: "Headers 1" }));
+  fireEvent.click(screen.getByRole("button", { name: "Headers" }));
   expect(frame()).toBeNull();
   expect(screen.getByText("Subject")).toBeTruthy();
   expect(screen.queryByLabelText("Preview width")).toBeNull();
@@ -227,6 +276,7 @@ test("Headers is one more view in the same switch, with its count", () => {
 test("the Checks view lists the checks and counts them on its button", () => {
   render(
     <MailBody
+      mailId={7}
       html="<p>Hi</p>"
       text="Hi"
       checks={[{ id: "date-missing", niveau: "warning", message: "No Date", détail: "" }]}

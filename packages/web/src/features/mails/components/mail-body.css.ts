@@ -16,14 +16,17 @@ export const widthSelect = style({
   "@media": { "screen and (max-width: 768px)": { display: "none" } },
 });
 
-/** The dark stage: the mail is framed in the middle, as it was sent. */
+/** A flat dark field around the mail, so a white mail shows its edges in both themes. */
 export const frameStage = style({
   padding: vars.space.s6,
+  borderRadius: 12,
+  background: vars.color.stage,
   "@media": { "screen and (max-width: 768px)": { padding: vars.space.s2 } },
 });
 
 // A fixed width wider than the stage scrolls sideways instead of being clamped to it.
 export const frameScroller = style({
+  position: "relative",
   minWidth: 0,
   overflowX: "auto",
   display: "flex",
@@ -39,7 +42,11 @@ export const mailFrame = style({
   // Mail HTML is written for a white page, whatever the inbox theme.
   backgroundColor: "#ffffff",
   colorScheme: "light",
-  boxShadow: "0 24px 48px -12px rgb(8 6 20 / 0.55), 0 2px 6px rgb(8 6 20 / 0.3)",
+  boxShadow: "0 1px 3px rgb(0 0 0 / 0.4)",
+  selectors: {
+    // Laid out at its real width, so its height is right when it shows.
+    '&[data-loading="true"]': { position: "absolute", visibility: "hidden" },
+  },
 });
 
 export const panel = style({

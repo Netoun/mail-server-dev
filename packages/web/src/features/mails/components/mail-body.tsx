@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 
 import type { MailCheck, MailHeader } from "../../../types/mail.type";
 import { MailChecks } from "./mail-checks";
@@ -17,13 +17,15 @@ import {
 } from "./mail-body.css";
 import { DownloadIcon } from "../../../lib/icons";
 import { usePreviewStore } from "../../../lib/preview-store";
-import { btnOutline, segment, segmentCount, segmented, stage } from "../../../lib/ui.css";
+import { btnOutline, segment, segmentCount, segmented } from "../../../lib/ui.css";
 
 export type MailSource = { id: number; text: string; size: number };
 
 type MailBodyProps = {
+  mailId: number;
   html: string;
   text: string;
+  /** Undefined while the source is loading. */
   source?: MailSource;
   /** Undefined while the headers are loading. */
   headers?: MailHeader[];
@@ -48,37 +50,31 @@ export const rewriteColorScheme = (html: string, dark: boolean) =>
         .replace(/\(\s*prefers-color-scheme\s*:\s*light\s*\)/gi, "(max-width: 0px)")
     : html;
 
-const formatSize = (bytes: number) =>
-  bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
+// An image that is slow or never answers holds back the load event: past this delay (ms), the
+// mail shows as it is.
+const LOAD_LIMIT = 300;
+
+type MailFrameProps = { srcdoc: string; width: string; loading: boolean; onReady: () => void };
 
 // Mail HTML is untrusted, so it renders in a sandboxed iframe: no script runs and links open in
 // a new tab. allow-same-origin without allow-scripts only lets the inbox read the content height.
-export const MailBody = ({ html, text, source, headers, checks }: MailBodyProps) => {
+const MailFrame = ({ srcdoc, width, loading, onReady }: MailFrameProps) => {
   const frame = useRef<HTMLIFrameElement>(null);
-  const [chosen, setChosen] = useState<View>("html");
-  const width = usePreviewStore((state) => state.width);
-  const setWidth = usePreviewStore((state) => state.setWidth);
-  const dark = usePreviewStore((state) => state.dark);
-  const toggleDark = usePreviewStore((state) => state.toggleDark);
-
-  // The chosen view falls back to the part the mail has: HTML first, then text.
-  const view: View =
-    chosen === "headers" || chosen === "checks"
-      ? chosen
-      : chosen === "source" && source
-        ? "source"
-        : chosen === "html" && html
-          ? "html"
-          : chosen === "text" && text
-            ? "text"
-            : html
-              ? "html"
-              : "text";
-
   // The frame grows to its content so the page scrolls, not a box inside it. Its document is
   // read from here (allow-same-origin): the mail itself never runs a script.
   const [doc, setDoc] = useState<HTMLElement | null>(null);
+  const ready = () => {
+    setDoc(frame.current?.contentDocument?.documentElement ?? null);
+    onReady();
+  };
+
   useEffect(() => {
+    const timer = setTimeout(ready, LOAD_LIMIT);
+    return () => clearTimeout(timer);
+  }, []);
+
+  // A layout effect, so the frame has its height in the same paint that shows it.
+  useLayoutEffect(() => {
     const element = frame.current;
     if (!element || !doc) return;
     // Collapsing first lets the frame shrink too: scrollHeight never reports less than the viewport.
@@ -92,6 +88,63 @@ export const MailBody = ({ html, text, source, headers, checks }: MailBodyProps)
     observer.observe(doc);
     return () => observer.disconnect();
   }, [doc, width]);
+
+  return (
+    <iframe
+      ref={frame}
+      class={mailFrame}
+      data-loading={loading}
+      style={{ width: width === "100%" ? "100%" : `${width}px` }}
+      title="Mail content"
+      sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+      srcdoc={srcdoc}
+      onLoad={ready}
+    />
+  );
+};
+
+// A frame paints an empty white page while its document loads. The next mail therefore loads in a
+// second, hidden frame, and the previous one stays on screen until it is ready.
+const MailPreview = ({ srcdoc, width }: { srcdoc: string; width: string }) => {
+  const [shown, setShown] = useState<string | null>(null);
+  const frames = shown === null || shown === srcdoc ? [srcdoc] : [shown, srcdoc];
+
+  return (
+    <section class={frameStage} aria-label="Rendered mail, sandboxed">
+      <div class={frameScroller}>
+        {frames.map((content) => (
+          <MailFrame
+            key={content}
+            srcdoc={content}
+            width={width}
+            loading={content !== shown}
+            onReady={() => setShown(content)}
+          />
+        ))}
+      </div>
+    </section>
+  );
+};
+
+export const MailBody = ({ mailId, html, text, source, headers, checks }: MailBodyProps) => {
+  const [chosen, setChosen] = useState<View>("html");
+  const width = usePreviewStore((state) => state.width);
+  const setWidth = usePreviewStore((state) => state.setWidth);
+  const dark = usePreviewStore((state) => state.dark);
+  const toggleDark = usePreviewStore((state) => state.toggleDark);
+
+  // The chosen view falls back to the part the mail has: HTML first, then text. It is kept from
+  // one mail to the next, like the preview width.
+  const view: View =
+    chosen === "headers" || chosen === "source" || chosen === "checks"
+      ? chosen
+      : chosen === "html" && html
+        ? "html"
+        : chosen === "text" && text
+          ? "text"
+          : html
+            ? "html"
+            : "text";
 
   return (
     <>
@@ -115,23 +168,21 @@ export const MailBody = ({ html, text, source, headers, checks }: MailBodyProps)
           >
             Text
           </button>
-          {source && (
-            <button
-              type="button"
-              class={segment}
-              aria-pressed={view === "source"}
-              onClick={() => setChosen("source")}
-            >
-              Source <small class={segmentCount}>{formatSize(source.size)}</small>
-            </button>
-          )}
+          <button
+            type="button"
+            class={segment}
+            aria-pressed={view === "source"}
+            onClick={() => setChosen("source")}
+          >
+            Source
+          </button>
           <button
             type="button"
             class={segment}
             aria-pressed={view === "headers"}
             onClick={() => setChosen("headers")}
           >
-            Headers {headers && <small class={segmentCount}>{headers.length}</small>}
+            Headers
           </button>
           <button
             type="button"
@@ -163,33 +214,28 @@ export const MailBody = ({ html, text, source, headers, checks }: MailBodyProps)
             ))}
           </select>
         )}
-        {source && (
-          <a class={btnOutline} href={`api/mails/${source.id}/download`} download>
-            <DownloadIcon />
-            Download .eml
-          </a>
-        )}
+        <a class={btnOutline} href={`api/mails/${mailId}/download`} download>
+          <DownloadIcon />
+          Download .eml
+        </a>
       </div>
       {view === "checks" ? (
         <div class={panel}>{checks ? <MailChecks checks={checks} /> : <p>Loading…</p>}</div>
       ) : view === "headers" ? (
         <div class={panel}>{headers ? <MailHeaders headers={headers} /> : <p>Loading…</p>}</div>
-      ) : view === "source" && source ? (
-        <pre class={`${panel} ${mailText} ${mailSource}`}>{source.text}</pre>
-      ) : view === "html" ? (
-        <section class={`${stage} ${frameStage}`} aria-label="Rendered mail, sandboxed">
-          <div class={frameScroller}>
-            <iframe
-              ref={frame}
-              class={mailFrame}
-              style={{ width: width === "100%" ? "100%" : `${width}px` }}
-              title="Mail content"
-              sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-              srcdoc={`<base target="_blank">${rewriteColorScheme(rewriteDeviceWidth(html), dark)}`}
-              onLoad={() => setDoc(frame.current?.contentDocument?.documentElement ?? null)}
-            />
+      ) : view === "source" ? (
+        source ? (
+          <pre class={`${panel} ${mailText} ${mailSource}`}>{source.text}</pre>
+        ) : (
+          <div class={panel}>
+            <p>Loading…</p>
           </div>
-        </section>
+        )
+      ) : view === "html" ? (
+        <MailPreview
+          srcdoc={`<base target="_blank">${rewriteColorScheme(rewriteDeviceWidth(html), dark)}`}
+          width={width}
+        />
       ) : (
         <pre class={`${panel} ${mailText}`}>{text}</pre>
       )}
