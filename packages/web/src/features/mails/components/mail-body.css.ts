@@ -26,6 +26,7 @@ export const frameStage = style({
 
 // A fixed width wider than the stage scrolls sideways instead of being clamped to it.
 export const frameScroller = style({
+  position: "relative",
   minWidth: 0,
   overflowX: "auto",
   display: "flex",
@@ -42,6 +43,10 @@ export const mailFrame = style({
   backgroundColor: "#ffffff",
   colorScheme: "light",
   boxShadow: "0 1px 3px rgb(0 0 0 / 0.4)",
+  selectors: {
+    // Laid out at its real width, so its height is right when it shows.
+    '&[data-loading="true"]': { position: "absolute", visibility: "hidden" },
+  },
 });
 
 export const panel = style({

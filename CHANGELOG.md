@@ -32,6 +32,8 @@ All notable changes to this project are documented here. The format follows
   stopped the click before the router could handle it.
 - Opening another mail keeps the current one on screen until the next one has loaded, instead of
   flashing "Loading…" and rebuilding the preview.
+- The preview no longer flashes white between two mails: the next one loads in a hidden frame and
+  replaces the previous one once it is ready, or after 300 ms when an image is slow to answer.
 - The mail list no longer shows "No mail yet." for a frame before its mails on load.
 - The header's green dot follows the event stream: it turns grey with "Offline" when the connection
   to the server is lost, and the list reloads once it is back.

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 
 import { MailBody, rewriteColorScheme, rewriteDeviceWidth } from "./mail-body";
@@ -32,7 +32,10 @@ afterEach(() => {
   usePreviewStore.setState({ width: "100%", dark: false });
 });
 
-const frame = () => document.querySelector("iframe");
+// The newest frame: while a mail loads, the previous one is still on screen before it.
+const frame = () => [...document.querySelectorAll("iframe")].at(-1) ?? null;
+const shownMail = () =>
+  document.querySelector('iframe:not([data-loading="true"])')?.getAttribute("srcdoc");
 
 test("a mail with HTML and text offers both views and switches between them", () => {
   render(<MailBody mailId={7} html="<p>Hello</p>" text="Plain hello" />);
@@ -47,6 +50,46 @@ test("a mail with HTML and text offers both views and switches between them", ()
 
   fireEvent.click(screen.getByText("HTML"));
   expect(frame()).not.toBeNull();
+});
+
+test("the previous mail stays on screen until the next one has loaded", () => {
+  const { rerender } = render(<MailBody mailId={7} html="<p>First</p>" text="" />);
+  fireEvent.load(frame()!);
+  const first = frame();
+
+  rerender(<MailBody mailId={8} html="<p>Second</p>" text="" />);
+  expect(shownMail()).toContain("First");
+  expect(document.querySelector("iframe")).toBe(first);
+
+  fireEvent.load(frame()!);
+  expect(shownMail()).toContain("Second");
+  expect(document.querySelectorAll("iframe")).toHaveLength(1);
+});
+
+test("coming back to the HTML view never shows the mail that was there before", () => {
+  const { rerender } = render(<MailBody mailId={7} html="<p>First</p>" text="First" />);
+  fireEvent.load(frame()!);
+  fireEvent.click(screen.getByText("Text"));
+  rerender(<MailBody mailId={8} html="<p>Second</p>" text="Second" />);
+
+  fireEvent.click(screen.getByText("HTML"));
+  expect(shownMail()).toBeUndefined();
+  fireEvent.load(frame()!);
+  expect(shownMail()).toContain("Second");
+});
+
+test("a mail whose images never load still shows", () => {
+  vi.useFakeTimers();
+  try {
+    render(<MailBody mailId={7} html="<p>Slow</p>" text="" />);
+    expect(shownMail()).toBeUndefined();
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(shownMail()).toContain("Slow");
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("the HTML button is disabled when the mail has no HTML, and the text shows", () => {
