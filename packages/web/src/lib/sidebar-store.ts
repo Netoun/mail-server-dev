@@ -5,6 +5,8 @@ interface SidebarState {
   openSidebar: () => void;
   closeSidebar: () => void;
   toggleSidebar: () => void;
+  search: string;
+  setSearch: (search: string) => void;
 }
 
 export const useSidebarStore = create<SidebarState>((set) => ({
@@ -12,4 +14,6 @@ export const useSidebarStore = create<SidebarState>((set) => ({
   openSidebar: () => set({ isOpen: true }),
   closeSidebar: () => set({ isOpen: false }),
   toggleSidebar: () => set((state) => ({ isOpen: !state.isOpen })),
+  search: "",
+  setSearch: (search) => set({ search }),
 }));

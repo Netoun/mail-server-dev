@@ -13,7 +13,7 @@ import { btnGhost, iconBtn } from "../../lib/ui.css";
 import { CloseIcon, SearchIcon } from "../../lib/icons";
 import { MailsList } from "../mails/components/mails-list";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef } from "preact/hooks";
 import { filterMails } from "../../utils/filter-mails";
 import { DeleteAllButton } from "./delete-all-button";
 import { useLocation } from "preact-iso";
@@ -42,39 +42,59 @@ export function Sidebar() {
 
   const unreadCount = data?.filter((mail) => !mail.is_read).length || 0;
 
-  const [search, setSearch] = useState("");
+  const search = useSidebarStore((s) => s.search);
+  const setSearch = useSidebarStore((s) => s.setSearch);
   const filtered = useMemo(() => (data ? filterMails(data, search) : data), [data, search]);
 
   const isOpen = useSidebarStore((s) => s.isOpen);
   const closeSidebar = useSidebarStore((s) => s.closeSidebar);
 
   useEffect(() => {
-    const es = new EventSource("api/events");
     const refresh = () => queryClient.invalidateQueries({ queryKey: ["mails"] });
-    es.addEventListener("mail", (event) => {
-      refresh();
-      try {
-        const mail = JSON.parse(event.data);
-        if (mail)
-          onNewMail(mail, useSettingsStore.getState(), (path) => locationRef.current.route(path));
-      } catch {}
-    });
-    es.addEventListener("delete", () => {
-      refresh();
-      queryClient.invalidateQueries({ queryKey: ["mail"] });
-    });
-    // After a lost connection (server restart), reload the list: mail may have come in meanwhile.
-    es.addEventListener("open", () => {
-      if (!useLiveStore.getState().live) refresh();
-      useLiveStore.setState({ live: true });
-    });
-    // A 401 closes the stream for good (session ended): re-check whether to show the login page.
-    es.addEventListener("error", () => {
+    const connect = () => {
+      const es = new EventSource("api/events");
+      es.addEventListener("mail", (event) => {
+        refresh();
+        try {
+          const mail = JSON.parse(event.data);
+          if (mail)
+            onNewMail(mail, useSettingsStore.getState(), (path) => locationRef.current.route(path));
+        } catch {}
+      });
+      es.addEventListener("delete", () => {
+        refresh();
+        queryClient.invalidateQueries({ queryKey: ["mail"] });
+      });
+      // After a lost connection (server restart), reload the list: mail may have come in meanwhile.
+      es.addEventListener("open", () => {
+        if (!useLiveStore.getState().live) refresh();
+        useLiveStore.setState({ live: true });
+      });
+      // A 401 closes the stream for good (session ended): re-check whether to show the login page.
+      es.addEventListener("error", () => {
+        useLiveStore.setState({ live: false });
+        if (es.readyState === EventSource.CLOSED)
+          void queryClient.invalidateQueries({ queryKey: authQueryKey });
+      });
+      return es;
+    };
+    let es = connect();
+    // A page left by a full navigation can stay in the browser's back/forward cache with its stream
+    // open. Browsers allow 6 connections per host over HTTP/1.1, so a few of them block every request.
+    const onPageHide = () => {
+      es.close();
       useLiveStore.setState({ live: false });
-      if (es.readyState === EventSource.CLOSED)
-        void queryClient.invalidateQueries({ queryKey: authQueryKey });
-    });
-    return () => es.close();
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) es = connect();
+    };
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pageshow", onPageShow);
+      es.close();
+    };
   }, [queryClient]);
 
   // Update page title with unread email count

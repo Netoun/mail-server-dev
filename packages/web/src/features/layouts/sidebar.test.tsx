@@ -28,11 +28,15 @@ afterEach(() => {
 });
 
 function renderSidebar() {
+  const streams: { close: ReturnType<typeof vi.fn> }[] = [];
   vi.stubGlobal(
     "EventSource",
     class {
       addEventListener() {}
-      close() {}
+      close = vi.fn();
+      constructor() {
+        streams.push(this);
+      }
     },
   );
   vi.stubGlobal(
@@ -44,6 +48,7 @@ function renderSidebar() {
       <Sidebar />
     </QueryClientProvider>,
   );
+  return streams;
 }
 
 test("mounting the sidebar never asks for notification permission", () => {
@@ -62,4 +67,22 @@ test("a click on a mail link reaches the router on window", () => {
   fireEvent.click(screen.getByText("A mail"));
   window.removeEventListener("click", onClick);
   expect(onClick).toHaveBeenCalledOnce();
+});
+
+// A page kept in the back/forward cache with its stream open holds one of the browser's 6
+// connections to the host: the 6th page opened this way never loaded.
+test("leaving the page closes the event stream, coming back reopens it", () => {
+  const streams = renderSidebar();
+  const pageShow = (persisted: boolean) =>
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted }));
+
+  pageShow(false);
+  expect(streams).toHaveLength(1);
+
+  window.dispatchEvent(new Event("pagehide"));
+  expect(streams[0].close).toHaveBeenCalledOnce();
+
+  pageShow(true);
+  expect(streams).toHaveLength(2);
+  expect(streams[1].close).not.toHaveBeenCalled();
 });
