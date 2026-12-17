@@ -92,7 +92,7 @@ export function Header() {
           type="button"
           class={btnGhost}
           aria-pressed={openNewMail}
-          title="Open each new mail as it arrives"
+          title="Open the latest mail on load, then each new mail as it arrives"
           onClick={() => setOpenNewMail(!openNewMail)}
         >
           <OpenIcon />

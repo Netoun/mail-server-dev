@@ -13,7 +13,7 @@ import { btnGhost, iconBtn } from "../../lib/ui.css";
 import { CloseIcon, SearchIcon } from "../../lib/icons";
 import { MailsList } from "../mails/components/mails-list";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import { filterMails } from "../../utils/filter-mails";
 import { DeleteAllButton } from "./delete-all-button";
 import { useLocation } from "preact-iso";
@@ -22,6 +22,9 @@ import { useSettingsStore } from "../../lib/settings-store";
 import { useSidebarStore } from "../../lib/sidebar-store";
 import { useLiveStore } from "../../lib/live-store";
 import { apiFetch, authQueryKey, mailsQuery } from "../../lib/api";
+import { basePath } from "../../lib/base-path";
+
+const homePath = basePath || "/";
 
 export function Sidebar() {
   const queryClient = useQueryClient();
@@ -96,6 +99,18 @@ export function Sidebar() {
       es.close();
     };
   }, [queryClient]);
+
+  // Auto-open also applies on arrival: the app loaded on the home page opens the latest mail. Only
+  // then, so that the logo still leads to the home page. A layout effect: the home page is replaced
+  // before it is painted.
+  const arriving = useRef(location.path === homePath);
+  useLayoutEffect(() => {
+    if (!data || !arriving.current) return;
+    arriving.current = false;
+    const { path, route } = locationRef.current;
+    if (useSettingsStore.getState().openNewMail && data.length > 0 && path === homePath)
+      route(`${basePath}/mail/${data[0].id}`, true);
+  }, [data]);
 
   // Update page title with unread email count
   useEffect(() => {
