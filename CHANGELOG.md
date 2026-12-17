@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Auto-open also opens the latest mail when the inbox is loaded on its home page.
+
 ## [0.6.2] - 2026-12-17
 
 ### Changed

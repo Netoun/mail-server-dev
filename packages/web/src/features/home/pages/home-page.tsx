@@ -25,6 +25,7 @@ import {
 } from "./home-page.css";
 import { apiFetch, mailsQuery, useAuth } from "../../../lib/api";
 import { basePath } from "../../../lib/base-path";
+import { useSettingsStore } from "../../../lib/settings-store";
 import { formatListTime } from "../../../utils/date";
 
 export type ServerConfig = {
@@ -403,8 +404,11 @@ export function Home() {
     queryFn: () => apiFetch("api/config").then((res) => res.json()),
   });
   const { data: auth } = useAuth();
-  // Rendered once the real settings are known, so no default port flashes first.
-  if (!data || !auth) return null;
+  const { isLoading: mailsLoading } = useQuery(mailsQuery);
+  const openNewMail = useSettingsStore((s) => s.openNewMail);
+  // Rendered once the real settings are known, so no default port flashes first. With Auto-open,
+  // the sidebar may replace this page with the latest mail as soon as the list is there.
+  if (!data || !auth || (openNewMail && mailsLoading)) return null;
 
   const host = window.location.hostname || "localhost";
 
