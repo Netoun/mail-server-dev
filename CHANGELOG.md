@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Deleting a mail opens the next one in the list (the previous one when it was the last) instead of
+  going back to the home page. With a search, it stays within the results.
+
+### Fixed
+
+- The inbox no longer hangs after about six full page loads in Chrome: each page kept in the
+  back/forward cache held its event stream open, until the browser's limit of 6 connections per
+  host was reached. Up to 0.6.0, every click on a mail was such a page load.
+
 ## [0.6.1] - 2026-12-16
 
 ### Added

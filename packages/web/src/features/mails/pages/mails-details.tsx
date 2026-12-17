@@ -13,6 +13,8 @@ import {
 import { btnDanger, fieldLabel, mono } from "../../../lib/ui.css";
 import { TrashIcon } from "../../../lib/icons";
 import { formatReceived } from "../../../utils/date";
+import { filterMails } from "../../../utils/filter-mails";
+import { mailAfterDelete } from "../../../utils/mail-after-delete";
 import { useLocation } from "preact-iso";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { Attachments, formatFileSize } from "../components/attachments";
@@ -20,6 +22,7 @@ import { MailBody, MailSource } from "../components/mail-body";
 import { RelayMenu } from "../components/relay-menu";
 import type { ServerConfig } from "../../home/pages/home-page";
 import { apiFetch } from "../../../lib/api";
+import { useSidebarStore } from "../../../lib/sidebar-store";
 
 type MailDetailsProps = {
   id: string;
@@ -105,16 +108,22 @@ export const MailDetails = ({ id }: MailDetailsProps) => {
 
   // Actions use the mail on screen, which is the previous one while the next one loads.
   const deleteMail = useMutation({
-    mutationFn: (mailId: number) =>
+    mutationFn: ({ mailId }: { mailId: number; nextId?: number }) =>
       apiFetch(`api/mails/${mailId}`, {
         method: "DELETE",
       }),
-    onSuccess: (_, mailId) => {
+    onSuccess: (_, { mailId, nextId }) => {
       window.dispatchEvent(new CustomEvent(`mail:delete:${mailId}`));
       queryClient.invalidateQueries({ queryKey: ["mails"] });
-      location.route(`${basePath}/`);
+      location.route(nextId === undefined ? `${basePath}/` : `${basePath}/mail/${nextId}`);
     },
   });
+  // The next mail is picked on click: the delete event can refresh the list before the answer.
+  const onDelete = (mailId: number) => {
+    const mails = queryClient.getQueryData<MailList>(["mails"]) ?? [];
+    const listed = filterMails(mails, useSidebarStore.getState().search);
+    deleteMail.mutate({ mailId, nextId: mailAfterDelete(listed, mailId) });
+  };
 
   if (isLoading) return <p class={detailsNote}>Loading…</p>;
   if (error || !data)
@@ -136,7 +145,7 @@ export const MailDetails = ({ id }: MailDetailsProps) => {
       <div class={detailsHead}>
         <h1 class={detailsSubject}>{data.subject || "(no subject)"}</h1>
         <RelayMenu mailId={String(data.id)} enabled={config.data?.options.relay ?? false}>
-          <button type="button" class={btnDanger} onClick={() => deleteMail.mutate(data.id)}>
+          <button type="button" class={btnDanger} onClick={() => onDelete(data.id)}>
             <TrashIcon />
             Delete
           </button>
